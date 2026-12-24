@@ -44,8 +44,8 @@ test.
 - **One binary.** The web files, including a pinned copy of Three.js, are
   embedded in it. `go build` is the only build step: no Node, no C compiler, no
   outside downloads when the app runs.
-- **Container.** A small image from the same source, with one data volume. Works
-  with Docker and Podman.
+- **Container.** A small image from the same source. It gets one data volume when
+  milestone 2 adds saved maps.
 - **Storage.** One folder per map holding its heights, settings and undo
   history. No database.
 
@@ -56,15 +56,15 @@ small change if OpenSim ever allows them.
 
 Each one ends with something usable.
 
-**1. Generate, view, download**
+**1. Generate, view, download** (built)
 - Choose any of the 16 sizes.
 - Generators: flat, rolling hills, mountains, island. Each has a seed, height
   range, feature size and roughness.
 - 3D view with pan, zoom and rotate, a water plane and height-based colours.
 - `.r32` download, with the exact console command to load it.
 - Native build, container build and automated tests.
-- *Done when* maps at 256, 1024 and 4096 load into a real region, the right way
-  round, and `terrain save` gives back identical heights.
+- *Checked:* maps at 256, 768, 1024 and 4096 load into real OpenSim 0.9.3.0
+  regions the right way round, and `terrain save` gives back identical files.
 
 **2. Save, upload, continue**
 - Map library: name, open, duplicate, delete, autosave **(added)**.
@@ -95,6 +95,8 @@ Each one ends with something usable.
 - Reading and writing terrain inside OAR archives.
 
 ## Gaps filled with a default
+
+The first and fourth were confirmed on 24 December 2026.
 
 | Question | Default |
 | --- | --- |

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSim Terrain</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M0 14 6 3l3 5 2-3 5 9z' fill='%234f7a4a'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports": {"three": "./vendor/three.module.js"}}</script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<form id="settings" autocomplete="off">
+  <h1>OpenSim Terrain</h1>
+
+  <fieldset id="kinds">
+    <legend>Terrain</legend>
+    <label><input type="radio" name="kind" value="hills" checked>Hills</label>
+    <label><input type="radio" name="kind" value="mountains">Mountains</label>
+    <label><input type="radio" name="kind" value="island">Island</label>
+    <label><input type="radio" name="kind" value="flat">Flat</label>
+  </fieldset>
+
+  <label class="row">Region size <select name="size"></select></label>
+
+  <div class="row shaped">
+    <label for="seed">Seed</label>
+    <span class="pair">
+      <input id="seed" name="seed" type="number" min="0" max="4294967295" step="1" required>
+      <button type="button" id="shuffle">New seed</button>
+    </span>
+  </div>
+  <label class="row shaped">Lowest point <span class="unit"><input name="min" type="number" min="-100" max="4000" step="any" required> m</span></label>
+  <label class="row"><span id="max-label">Highest point</span> <span class="unit"><input name="max" type="number" min="-100" max="4000" step="any" required> m</span></label>
+  <label class="slider shaped">Feature size <output name="featureOut"></output>
+    <input name="feature" type="range" min="4" max="13" step="any"></label>
+  <label class="slider shaped">Roughness <output name="roughnessOut"></output>
+    <input name="roughness" type="range" min="0" max="1" step="0.01"></label>
+
+  <hr>
+  <label class="slider">Water level in this view <output name="waterOut"></output>
+    <input name="water" type="range" min="0" max="100" step="1" value="20"></label>
+
+  <hr>
+  <button type="button" id="download" class="primary" disabled>Download .r32</button>
+  <div id="load">
+    <p>Then, in the OpenSim console with the region selected:</p>
+    <code id="command"></code>
+  </div>
+</form>
+
+<main>
+  <canvas id="view" aria-label="3D view of the terrain"></canvas>
+  <div id="corner">
+    <button type="button" id="reset">Reset view</button>
+    <svg id="compass" viewBox="-20 -20 40 40" role="img" aria-label="Compass"><g><path d="M0-10 4 6 0 3-4 6z"/><text y="-12">N</text></g></svg>
+  </div>
+  <p id="help">Drag to turn, right-drag to pan, scroll to zoom</p>
+  <p id="status" role="status"></p>
+</main>
+</body>
+</html>

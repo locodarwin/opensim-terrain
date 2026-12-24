@@ -1,0 +1,5 @@
+{
+  "tool": "opensim-terrain",
+  "build": ["sh tools/stage-build.sh"],
+  "entry": "python3 run.py"
+}
