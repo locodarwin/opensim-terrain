@@ -29,6 +29,10 @@ type Patch struct {
 // ReadPatch reads a patch for a map: a count, the tile numbers, then the data,
 // all little-endian. It refuses heights OpenSim couldn't use.
 func ReadPatch(r io.Reader, size int) (*Patch, error) {
+	return readValues(r, size, func(h float32) bool { return h >= terrain.MinHeight && h <= terrain.MaxHeight })
+}
+
+func readValues(r io.Reader, size int, ok func(h float32) bool) (*Patch, error) {
 	p, err := readTiles(r, size)
 	if err != nil {
 		return nil, err
@@ -39,7 +43,7 @@ func ReadPatch(r io.Reader, size int) (*Patch, error) {
 	}
 	for i := 0; i < len(p.Data); i += 4 {
 		h := math.Float32frombits(binary.LittleEndian.Uint32(p.Data[i:]))
-		if !(h >= terrain.MinHeight && h <= terrain.MaxHeight) {
+		if !ok(h) {
 			return nil, bad("heights must be from %d to %d", terrain.MinHeight, terrain.MaxHeight)
 		}
 	}
@@ -133,23 +137,6 @@ func (p *Patch) apply(file *os.File, size int) error {
 			copy(band[y*size*4+at:], in[y*Tile*4:(y+1)*Tile*4])
 		}
 	})
-}
-
-// wholePatch turns a full map into a patch of every tile.
-func wholePatch(m *terrain.Map) *Patch {
-	side := m.W / Tile
-	p := &Patch{Tiles: make([]uint32, side*side), Data: make([]byte, side*side*tileBytes)}
-	for t := range p.Tiles {
-		p.Tiles[t] = uint32(t)
-		out := p.Data[t*tileBytes:]
-		for y := range Tile {
-			from := (t/side*Tile+y)*m.W + t%side*Tile
-			for x, h := range m.Heights[from : from+Tile] {
-				binary.LittleEndian.PutUint32(out[(y*Tile+x)*4:], math.Float32bits(h))
-			}
-		}
-	}
-	return p
 }
 
 // dropSame removes the tiles that are the same in both patches.

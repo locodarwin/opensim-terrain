@@ -165,7 +165,7 @@ export class Selector {
   }
 
   trace() {
-    $('path').hidden = !this.drag;
+    $('path').toggleAttribute('hidden', !this.drag); // SVG has no hidden property
     if (!this.drag) return;
     const text = this.path().map(([x, y]) => this.view.onScreen(x, y)?.map((v) => v.toFixed(1)).join()).filter(Boolean).join(' ');
     for (const line of $('path').children) line.setAttribute('points', text);

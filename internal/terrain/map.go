@@ -3,6 +3,7 @@
 package terrain
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -31,6 +32,25 @@ func New(w, h int) *Map {
 
 // At returns the height x metres east and y metres north of the south-west corner.
 func (m *Map) At(x, y int) float32 { return m.Heights[y*m.W+x] }
+
+// Clone copies the map.
+func (m *Map) Clone() *Map {
+	out := New(m.W, m.H)
+	Parallel(context.Background(), m.H, func(y int) { copy(out.Heights[y*m.W:(y+1)*m.W], m.Heights[y*m.W:]) })
+	return out
+}
+
+// Every is the map with only one height every step metres. At 1 it is m itself.
+func (m *Map) Every(step int) *Map {
+	if step == 1 {
+		return m
+	}
+	out := New(m.W/step, m.H/step)
+	for i := range out.Heights {
+		out.Heights[i] = m.At(i%out.W*step, i/out.W*step)
+	}
+	return out
+}
 
 // Range returns the lowest and highest heights.
 func (m *Map) Range() (lo, hi float32) {

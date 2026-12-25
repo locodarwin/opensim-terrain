@@ -70,9 +70,9 @@ func (p Process) Run(ctx context.Context, base *Map, step int) (*Map, error) {
 	if step < 1 || step > 16 || step&(step-1) != 0 {
 		return nil, errors.New("step must be 1, 2, 4, 8 or 16")
 	}
-	out := New(base.W/step, base.H/step)
-	for i := range out.Heights {
-		out.Heights[i] = base.At(i%out.W*step, i/out.W*step)
+	out := base.Every(step)
+	if step == 1 {
+		out = base.Clone()
 	}
 	var err error
 	switch p.Kind {

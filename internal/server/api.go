@@ -36,6 +36,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		"POST /api/maps/{id}/edit":                   s.edit,
 		"POST /api/maps/{id}/undo":                   s.undo,
 		"POST /api/maps/{id}/replace":                s.replace,
+		"POST /api/maps/{id}/layers":                 s.changeLayers,
 		"POST /api/maps/{id}/snapshots":              s.snapshot,
 		"DELETE /api/maps/{id}/snapshots/{snapshot}": s.deleteSnapshot,
 		"GET /api/maps/{id}/download":                s.download,
@@ -124,13 +125,27 @@ type mapView struct {
 	Generated *terrain.Params  `json:"generated,omitempty"`
 	Snapshots []store.Snapshot `json:"snapshots"`
 	Areas     store.Areas      `json:"areas"`
-	Undo      string           `json:"undo"` // what undoing would take back; empty for nothing
+	Layers    []layerView      `json:"layers"` // from the bottom up
+	Undo      string           `json:"undo"`   // what undoing would take back; empty for nothing
 	Redo      string           `json:"redo"`
+}
+
+// layerView is what the browser is told about a layer.
+type layerView struct {
+	ID      string           `json:"id"`
+	Kind    string           `json:"kind"`
+	Name    string           `json:"name"`
+	Hidden  bool             `json:"hidden,omitempty"`
+	Partial bool             `json:"partial,omitempty"` // it was kept out of part of the map
+	Feature *terrain.Feature `json:"feature,omitempty"`
 }
 
 func view(m *store.Map) mapView {
 	v := mapView{ID: m.ID, Name: m.Name, Notes: m.Notes, Tags: m.Tags, Size: m.Size, Water: m.Water,
 		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots, Areas: m.Areas}
+	for _, l := range m.Layers {
+		v.Layers = append(v.Layers, layerView{l.ID, l.Kind, l.Name, l.Hidden, l.Mask != "", l.Feature})
+	}
 	if m.Done > 0 {
 		v.Undo = m.History[m.Done-1].Label
 	}
@@ -223,61 +238,19 @@ type into struct {
 	Map    string  `json:"map"`
 	Within bool    `json:"within"` // only in the selected area
 	Blend  float64 `json:"blend"`  // metres to fade in over
+	Keep   bool    `json:"keep"`   // leave what is on top of the ground
 }
 
 type made struct {
 	heights *terrain.Map
 	params  *terrain.Params
-	label   string
+	name    string // of the ground it makes
+	label   string // of the undo step
 	limited int
 }
 
-// make produces the terrain a source describes. The caller has entered.
-func (s *server) make(ctx context.Context, src source, mapID string, step int) (*made, error) {
-	t, err := s.raw(ctx, src, mapID, step)
-	if err != nil || src.Into == nil {
-		return t, err
-	}
-	in := *src.Into
-	if !(in.Blend >= 0 && in.Blend <= terrain.MaxSize) {
-		return nil, badRequest("the width of the blend is out of range")
-	}
-	m, base, err := s.store.Heights(in.Map, "")
-	if err != nil {
-		return nil, err
-	}
-	step = m.Size / t.heights.W
-	if t.heights.W*step != m.Size {
-		return nil, badRequest("the new terrain is another size than the map")
-	}
-	protected, err := s.store.Area(in.Map, store.Protected)
-	if err != nil {
-		return nil, err
-	}
-	var selected terrain.Area
-	if in.Within {
-		if selected, err = s.store.Area(in.Map, store.Selected); err != nil {
-			return nil, err
-		}
-		if selected == nil {
-			return nil, badRequest("nothing is selected")
-		}
-		t.params = nil // most of the map wasn't made this way
-	}
-	if step > 1 {
-		small := terrain.New(t.heights.W, t.heights.W)
-		for i := range small.Heights {
-			small.Heights[i] = base.At(i%small.W*step, i/small.W*step)
-		}
-		base = small
-	}
-	return t, terrain.Merge(ctx, base, t.heights, step, in.Blend, func(i int) bool {
-		return !protected.Has(i) && (!in.Within || selected.Has(i))
-	})
-}
-
-// raw produces the terrain on its own.
-func (s *server) raw(ctx context.Context, src source, mapID string, step int) (*made, error) {
+// make produces new terrain. The caller has entered.
+func (s *server) make(ctx context.Context, src source, step int) (*made, error) {
 	switch {
 	case src.Generate != nil:
 		p := *src.Generate
@@ -286,7 +259,7 @@ func (s *server) raw(ctx context.Context, src source, mapID string, step int) (*
 			return nil, badRequest(err.Error())
 		}
 		m, err := terrain.Generate(ctx, p)
-		return &made{heights: m, params: &p, label: "Generate " + p.Kind}, err
+		return &made{heights: m, params: &p, name: strings.ToUpper(p.Kind[:1]) + p.Kind[1:], label: "Generate " + p.Kind}, err
 	case src.Upload != "" && src.Fit != nil:
 		up := s.uploads.get(src.Upload)
 		if up == nil {
@@ -300,31 +273,42 @@ func (s *server) raw(ctx context.Context, src source, mapID string, step int) (*
 			return nil, badRequest(err.Error())
 		}
 		m, limited, err := g.Fit(ctx, *src.Fit)
-		return &made{heights: m, label: "Import " + up.name, limited: limited}, err
-	case src.Snapshot != "" && mapID != "":
-		details, m, err := s.store.Heights(mapID, src.Snapshot)
-		if err != nil {
-			return nil, err
-		}
-		label := "Restore"
-		for _, sn := range details.Snapshots {
-			if sn.ID == src.Snapshot {
-				label += " " + sn.Name
-			}
-		}
-		return &made{heights: m, label: label}, nil
-	case src.Process != nil:
-		if err := src.Process.Check(); err != nil {
-			return nil, badRequest(err.Error())
-		}
-		details, base, err := s.store.Heights(src.Process.Map, "")
-		if err != nil {
-			return nil, err
-		}
-		m, err := src.Process.Run(ctx, base, max(1, step))
-		return &made{heights: m, params: details.Generated, label: processLabels[src.Process.Kind]}, err
+		return &made{heights: m, name: up.name, label: "Import " + up.name, limited: limited}, err
 	}
 	return nil, badRequest("the request doesn't say what terrain to use")
+}
+
+// put finds out how a source changes a map. The change gives its undo step a
+// name. t is the terrain, if it had to be made.
+func (s *server) put(ctx context.Context, src source, step int) (change func(*store.Stack) (string, error), t *made, err error) {
+	in := into{}
+	if src.Into != nil {
+		in = *src.Into
+	}
+	if !(in.Blend >= 0 && in.Blend <= terrain.MaxSize) {
+		return nil, nil, badRequest("the width of the blend is out of range")
+	}
+	switch {
+	case src.Snapshot != "":
+		return func(l *store.Stack) (string, error) {
+			name, err := l.Snapshot(src.Snapshot)
+			return "Restore " + name, err
+		}, nil, nil
+	case src.Process != nil:
+		name := processLabels[src.Process.Kind]
+		return func(l *store.Stack) (string, error) {
+			return name, l.Process(src.Process.Process, name, in.Within, in.Blend)
+		}, nil, nil
+	}
+	if t, err = s.make(ctx, src, step); err != nil {
+		return nil, nil, err
+	}
+	return func(l *store.Stack) (string, error) {
+		if in.Within {
+			return t.label, l.Lay(t.heights, t.name, in.Blend)
+		}
+		return t.label, l.Replace(t.heights, t.name, t.params, in.Blend, in.Keep)
+	}, t, nil
 }
 
 func (s *server) createMap(w http.ResponseWriter, r *http.Request) error {
@@ -343,12 +327,39 @@ func (s *server) createMap(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	defer s.leave()
-	t, err := s.make(r.Context(), body.Source, "", 1)
+	if body.Source.Process != nil || body.Source.Into != nil {
+		// A copy of a map with something done to it.
+		return s.createFrom(w, r, body.Name, body.Water, body.Source)
+	}
+	t, err := s.make(r.Context(), body.Source, 1)
 	if err != nil {
 		return err
 	}
 	m, err := s.store.Create(body.Name, t.heights, body.Water, t.params)
 	return sendMap(w, m, err)
+}
+
+func (s *server) createFrom(w http.ResponseWriter, r *http.Request, name string, water float64, src source) error {
+	change, _, err := s.put(r.Context(), src, 1)
+	if err != nil {
+		return err
+	}
+	m, err := s.store.CreateFrom(context.WithoutCancel(r.Context()), src.mapID(), name, water, func(t *store.Stack) error {
+		_, err := change(t)
+		return err
+	})
+	return sendMap(w, m, err)
+}
+
+// mapID is the map a source changes, if any.
+func (src source) mapID() string {
+	if src.Process != nil {
+		return src.Process.Map
+	}
+	if src.Into != nil {
+		return src.Into.Map
+	}
+	return ""
 }
 
 func (s *server) replace(w http.ResponseWriter, r *http.Request) error {
@@ -363,12 +374,11 @@ func (s *server) replace(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	defer s.leave()
-	id := r.PathValue("id")
-	t, err := s.make(r.Context(), body.Source, id, 1)
+	change, _, err := s.put(r.Context(), body.Source, 1)
 	if err != nil {
 		return err
 	}
-	m, err := s.store.Replace(id, body.Rev, t.label, t.heights, t.params)
+	m, _, err := s.store.Restack(context.WithoutCancel(r.Context()), r.PathValue("id"), body.Rev, change)
 	return sendMap(w, m, err)
 }
 
@@ -376,7 +386,6 @@ func (s *server) replace(w http.ResponseWriter, r *http.Request) error {
 func (s *server) preview(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Step   int    `json:"step"`
-		Map    string `json:"map"`
 		Source source `json:"source"`
 	}
 	if err := readJSON(w, r, &body); err != nil {
@@ -386,12 +395,31 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	defer s.leave()
-	t, err := s.make(r.Context(), body.Source, body.Map, body.Step)
+	id := body.Source.mapID()
+	if id == "" {
+		t, err := s.make(r.Context(), body.Source, body.Step)
+		if err != nil {
+			return err
+		}
+		w.Header().Set("X-Limited", strconv.Itoa(t.limited))
+		return sendHeights(w, r, t.heights)
+	}
+	step := max(1, body.Step)
+	if step > 16 || step&(step-1) != 0 {
+		return badRequest("step must be 1, 2, 4, 8 or 16")
+	}
+	change, t, err := s.put(r.Context(), body.Source, step)
 	if err != nil {
 		return err
 	}
-	w.Header().Set("X-Limited", strconv.Itoa(t.limited))
-	return sendHeights(w, r, t.heights)
+	h, _, err := s.store.Try(r.Context(), id, step, func(l *store.Stack) error { _, err := change(l); return err })
+	if err != nil {
+		return err
+	}
+	if t != nil {
+		w.Header().Set("X-Limited", strconv.Itoa(t.limited))
+	}
+	return sendHeights(w, r, h)
 }
 
 func sendHeights(w http.ResponseWriter, r *http.Request, m *terrain.Map) error {
@@ -469,8 +497,7 @@ func (s *server) edit(w http.ResponseWriter, r *http.Request) error {
 	return sendMap(w, m, err)
 }
 
-// undo takes back a step, or puts one back. The answer is the length of the
-// map's details, the details as JSON, then the tiles that changed.
+// undo takes back a step, or puts one back.
 func (s *server) undo(w http.ResponseWriter, r *http.Request) error {
 	rev, err := revision(r)
 	if err != nil {
@@ -484,11 +511,18 @@ func (s *server) undo(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	details, err := json.Marshal(view(m))
+	return sendPatch(w, view(m), p)
+}
+
+// sendPatch sends the length of some details, the details as JSON, then the
+// tiles that changed.
+func sendPatch(w http.ResponseWriter, about any, p *store.Patch) error {
+	details, err := json.Marshal(about)
 	if err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.Itoa(4+len(details)+p.Len()))
 	w.Write(binary.LittleEndian.AppendUint32(nil, uint32(len(details))))
 	w.Write(details)

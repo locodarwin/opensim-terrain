@@ -8,6 +8,10 @@ look around it in 3D, and download a file that loads straight into a region.
   OpenSim supports: 256 to 4096 m, in steps of 256.
 - Rain erosion, rivers, beaches and terraces over a whole map or part of it, seen
   before you use them.
+- Roads, rivers, channels, lakes, harbours, building pads, ridges, valleys and
+  cliffs drawn on the ground, which you can move and change at any time.
+- Layers: the ground, hand edits, drawings and tools are kept apart, so new terrain
+  can go under what you have built. Hide, reorder or delete any of them.
 - A sketch pad: paint roughly where sea, land, hills and peaks go, and it fills in
   the detail.
 - Presets, your own too, a page of nine seeds to pick from, a height curve, and
@@ -103,9 +107,9 @@ OPENSIM_BIN=/path/to/opensim-0.9.3.0/bin tools/regiontest/run.sh map.r32
 
 | Path | What |
 | --- | --- |
-| `internal/terrain` | Heightmaps, noise and generators |
+| `internal/terrain` | Heightmaps, noise, generators, tools and what is drawn |
 | `internal/format` | Reading, writing and fitting other programs' files |
-| `internal/store` | Saved maps and their undo history |
+| `internal/store` | Saved maps, their layers and undo history |
 | `internal/server` | The web server |
 | `web` | The browser app, embedded in the program |
 | `web/vendor` | Three.js |

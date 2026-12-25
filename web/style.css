@@ -20,8 +20,8 @@ body { margin: 0; height: 100vh; display: grid; grid-template-columns: 320px 1fr
 #name:hover, #name:focus { background: var(--field); border-color: var(--line); }
 #saved { margin: 0; min-height: 20px; color: var(--quiet); font-size: 13px; }
 #saved.failed { color: var(--bad); }
-#tabs { display: flex; padding: 0 14px; justify-content: space-between; border-bottom: 1px solid var(--line); }
-#tabs button { font-size: 13px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 0; color: var(--quiet); }
+#tabs { display: grid; grid-template-columns: repeat(4, 1fr); padding: 0 14px; border-bottom: 1px solid var(--line); }
+#tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 5px 0; color: var(--quiet); }
 #tabs [aria-selected=true] { color: var(--text); border-color: var(--accent); font-weight: 600; }
 .tab { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 .tab form { display: flex; flex-direction: column; gap: 10px; }
@@ -70,6 +70,27 @@ textarea { width: 100%; resize: vertical; }
 #limits span { flex: 1; }
 #path { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: #ffd84a30; stroke: #fff; stroke-width: 2; stroke-dasharray: 7 5; }
 #path .under { stroke: #000a; stroke-width: 4; stroke-dasharray: none; }
+#lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+#lines .under { stroke: #000a; stroke-width: 5; }
+#lines .now { stroke: #ffd84a; stroke-width: 2.5; }
+#lines .other { stroke: #fffc; stroke-width: 2; stroke-dasharray: 1 6; }
+#lines .point { fill: #fff; stroke: #1d211c; stroke-width: 2; }
+#lines .last { fill: #ffd84a; }
+#lines .mid { fill: #ffd84a; stroke: #1d211c; stroke-width: 1; }
+#draw .slider > label { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+#draw .slider input[type=number] { width: 72px; padding: 2px 6px; }
+#draw input:invalid { border-color: var(--bad); }
+#draw .choices label { padding: 6px 2px; }
+#layers .pair button { flex: 1; }
+#layer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+#layer-list li { display: flex; gap: 4px; }
+#layer-list .off { opacity: 0.55; }
+.pick-layer { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.pick-layer small { display: block; }
+.pick-layer[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.eye { width: 34px; padding: 0; background: none; border-color: transparent; }
+.eye svg { display: block; width: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+#keep-text { max-width: 420px; }
 #blend { width: 64px; }
 #seeds { width: min(760px, 94vw); height: auto; max-height: 94vh; }
 #seed-list { list-style: none; margin: 0; padding: 14px 18px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; overflow-y: auto; }
@@ -109,7 +130,7 @@ main { position: relative; overflow: hidden; min-width: 0; }
 #compass text { font: 600 8px system-ui, sans-serif; text-anchor: middle; }
 #proposal { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 330px); padding: 8px 8px 8px 14px; border-radius: 8px; background: var(--panel); box-shadow: 0 2px 10px #0004; }
 #proposal { flex-wrap: wrap; width: max-content; }
-#placing { order: 1; width: 0; min-width: 100%; display: flex; gap: 18px; align-items: center; }
+#placing { order: 1; width: 0; min-width: 100%; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
 #placing:not(:has(> :not([hidden]))) { display: none; }
 #comparison { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: calc(100% - 330px); padding: 8px 8px 8px 14px; border-radius: 8px; background: var(--panel); box-shadow: 0 2px 10px #0004; }
 #legend { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-variant-numeric: tabular-nums; }

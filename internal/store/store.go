@@ -5,6 +5,7 @@
 //	maps/<id>/heights.r32     the map as it is now
 //	maps/<id>/snapshots/*.r32 named copies
 //	maps/<id>/history/*       one file per undo step: the tiles before and after
+//	maps/<id>/layers/*        what the map is made of: see Layer
 //	maps/<id>/*.bits          the areas that are selected and protected
 //	stamps/<id>.json, .r32    shapes to press into any map
 //	presets/<id>.json         settings for generating terrain
@@ -13,6 +14,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -22,6 +24,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -68,9 +71,10 @@ type Map struct {
 	Updated   time.Time       `json:"updated"`
 	Trashed   *time.Time      `json:"trashed,omitempty"`
 	Rev       int             `json:"rev"`                 // goes up with every change to the heights
-	Generated *terrain.Params `json:"generated,omitempty"` // the settings last used to generate it
+	Generated *terrain.Params `json:"generated,omitempty"` // the settings that made the ground
 	Snapshots []Snapshot      `json:"snapshots"`
 	Areas     Areas           `json:"areas"`
+	Layers    []Layer         `json:"layers"` // from the bottom up; never empty
 	History   []Step          `json:"history"`
 	Done      int             `json:"done"` // how many of History are in effect; the rest can be redone
 	NextStep  int             `json:"nextStep"`
@@ -82,14 +86,16 @@ type Snapshot struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
 	Created time.Time `json:"created"`
+	Layers  bool      `json:"layers,omitempty"` // it has a list of layers; those from older versions don't
 }
 
 // Step is one change that can be undone.
 type Step struct {
-	ID    int       `json:"id"`
-	Label string    `json:"label"`
-	Time  time.Time `json:"time"`
-	Bytes int64     `json:"bytes"`
+	ID     int       `json:"id"`
+	Label  string    `json:"label"`
+	Time   time.Time `json:"time"`
+	Bytes  int64     `json:"bytes"`
+	Layers bool      `json:"layers,omitempty"` // it changed the list of layers, which is in a file beside it
 }
 
 // lastStep is the latest thing done to the heights. It is recorded before the
@@ -101,7 +107,8 @@ type lastStep struct {
 
 // Store is a folder of maps.
 type Store struct {
-	dir string
+	dir   string
+	cache cache
 
 	mu    sync.Mutex
 	locks map[string]*mapLock
@@ -168,7 +175,17 @@ func (s *Store) read(id string) (*Map, error) {
 		return nil, fmt.Errorf("map %s: %w", id, err)
 	}
 	m.ID = id
+	if len(m.Layers) == 0 { // from a version without them
+		m.Layers = []Layer{{ID: "0000000000000000", Kind: Ground, Name: groundName(m.Generated), From: m.Generated}}
+	}
 	return m, nil
+}
+
+func groundName(from *terrain.Params) string {
+	if from == nil || from.Kind == "" {
+		return "Ground"
+	}
+	return strings.ToUpper(from.Kind[:1]) + from.Kind[1:]
 }
 
 func (s *Store) write(dir string, m *Map) error {
@@ -293,11 +310,16 @@ func (s *Store) Create(name string, h *terrain.Map, water float64, from *terrain
 	if err := terrain.CheckSize(h.W); err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
-	m := &Map{Name: CleanName(name), Size: h.W, Water: water, Created: now, Updated: now, Rev: 1, Generated: from}
+	m := newMap(name, h, water)
+	m.setLayers([]Layer{{ID: newID(), Kind: Ground, Name: groundName(from), From: from}})
 	return s.add(m, func(dir string) error {
 		return writeFile(filepath.Join(dir, "heights.r32"), h.WriteR32)
 	})
+}
+
+func newMap(name string, h *terrain.Map, water float64) *Map {
+	now := time.Now().UTC()
+	return &Map{Name: CleanName(name), Size: h.W, Water: water, Created: now, Updated: now, Rev: 1}
 }
 
 // add builds a map's folder out of sight, then puts it in place.
@@ -308,7 +330,7 @@ func (s *Store) add(m *Map, fill func(dir string) error) (*Map, error) {
 	m.History = []Step{}
 	dir := filepath.Join(s.TempDir(), m.ID)
 	defer os.RemoveAll(dir)
-	for _, d := range []string{"snapshots", "history"} {
+	for _, d := range []string{"snapshots", "history", "layers"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
 			return nil, err
 		}
@@ -435,7 +457,11 @@ func (s *Store) Duplicate(id string) (*Map, error) {
 		c.Rev, c.Done, c.NextStep, c.Last = 1, 0, 0, nil
 		var err error
 		out, err = s.add(&c, func(dir string) error {
-			for _, f := range append(m.files(), m.Areas.files()...) {
+			files, err := s.files(m)
+			if err != nil {
+				return err
+			}
+			for _, f := range files {
 				if err := copyFile(filepath.Join(dir, f), s.path(id, f)); err != nil {
 					return err
 				}
@@ -447,13 +473,20 @@ func (s *Store) Duplicate(id string) (*Map, error) {
 	return out, err
 }
 
-// files lists the heights files of a map: the current one, then snapshots.
-func (m *Map) files() []string {
-	files := []string{"heights.r32"}
+// files lists the files of a map, without its undo history.
+func (s *Store) files(m *Map) ([]string, error) {
+	files := append([]string{"heights.r32"}, m.Areas.files()...)
 	for _, sn := range m.Snapshots {
 		files = append(files, filepath.Join("snapshots", sn.ID+".r32"))
+		if sn.Layers {
+			files = append(files, filepath.Join("snapshots", sn.ID+".layers"))
+		}
 	}
-	return files
+	stacks, err := s.stacks(m, false)
+	for _, f := range layerFiles(stacks) {
+		files = append(files, filepath.Join("layers", f))
+	}
+	return files, err
 }
 
 func copyFile(to, from string) error {
@@ -525,8 +558,11 @@ func (m *Map) snapshot(id string) int {
 // Snapshot keeps a named copy of the map as it is now.
 func (s *Store) Snapshot(id, name string) (*Map, error) {
 	return s.change(id, func(m *Map) error {
-		sn := Snapshot{ID: newID(), Name: CleanName(name), Created: time.Now().UTC()}
+		sn := Snapshot{ID: newID(), Name: CleanName(name), Created: time.Now().UTC(), Layers: true}
 		m.Snapshots = append(m.Snapshots, sn)
+		if err := s.writeJSON(s.path(id, "snapshots", sn.ID+".layers"), m.Layers); err != nil {
+			return err
+		}
 		return copyFile(s.path(id, "snapshots", sn.ID+".r32"), s.path(id, "heights.r32"))
 	})
 }
@@ -543,6 +579,8 @@ func (s *Store) DeleteSnapshot(id, snapshot string) (*Map, error) {
 	})
 	if err == nil {
 		os.Remove(s.path(id, "snapshots", snapshot+".r32"))
+		os.Remove(s.path(id, "snapshots", snapshot+".layers"))
+		_, err = s.change(id, s.sweep)
 	}
 	return m, err
 }
@@ -550,48 +588,55 @@ func (s *Store) DeleteSnapshot(id, snapshot string) (*Map, error) {
 // Edit applies a patch as one undo step. rev is the revision the edit was made
 // on; if the map has moved on, nothing changes and ErrConflict is returned.
 func (s *Store) Edit(id string, rev int, label string, p *Patch) (*Map, error) {
-	return s.change(id, func(m *Map) error { return s.commit(m, rev, label, p) })
-}
-
-// Replace puts new heights in a map as one undo step. from is how they were
-// generated, if they were.
-func (s *Store) Replace(id string, rev int, label string, h *terrain.Map, from *terrain.Params) (*Map, error) {
 	return s.change(id, func(m *Map) error {
-		if h.W != m.Size || h.H != m.Size {
-			return bad("this map is %d m, and the new terrain is %d m", m.Size, h.W)
+		if rev != m.Rev {
+			return ErrConflict
 		}
-		if err := s.commit(m, rev, label, wholePatch(h)); err != nil {
+		before, err := s.before(m, p)
+		if err != nil || len(p.Tiles) == 0 {
 			return err
 		}
-		if from != nil {
-			m.Generated = from
+		layers, size, err := s.forStroke(m)
+		if err != nil {
+			return err
 		}
-		return nil
+		return s.record(m, label, before, p, layers, size)
 	})
 }
 
-func (s *Store) commit(m *Map, rev int, label string, after *Patch) error {
-	if rev != m.Rev {
-		return ErrConflict
-	}
-	file, err := os.OpenFile(s.path(m.ID, "heights.r32"), os.O_RDWR, 0)
+// Replace puts new heights in a map as one undo step, and nothing on top of
+// them. from is how they were generated, if they were.
+func (s *Store) Replace(id string, rev int, label string, h *terrain.Map, from *terrain.Params) (*Map, error) {
+	m, _, err := s.Restack(context.Background(), id, rev, func(t *Stack) (string, error) {
+		return label, t.Replace(h, groundName(from), from, 0, false)
+	})
+	return m, err
+}
+
+// before gives what is at a patch's tiles now. It takes protected ground, and
+// tiles that wouldn't change, out of the patch.
+func (s *Store) before(m *Map, after *Patch) (*Patch, error) {
+	file, err := os.Open(s.path(m.ID, "heights.r32"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer file.Close()
 	before, err := readPatch(file, m.Size, after.Tiles)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.protect(m, before, after); err != nil {
-		return err
+		return nil, err
 	}
 	dropSame(before, after)
-	if len(after.Tiles) == 0 {
-		return nil
-	}
-	step := Step{ID: m.NextStep, Label: label, Time: time.Now().UTC(), Bytes: int64(2 * len(after.Data))}
-	err = writeFile(s.stepPath(m, step.ID), func(w io.Writer) error {
+	return before, nil
+}
+
+// record makes a change that can be undone. size is how large the files are
+// that were written for its layers.
+func (s *Store) record(m *Map, label string, before, after *Patch, layers []Layer, size int64) error {
+	step := Step{ID: m.NextStep, Label: label, Time: time.Now().UTC(), Bytes: int64(2*len(after.Data)) + size}
+	err := writeFile(s.stepPath(m, step.ID), func(w io.Writer) error {
 		if err := before.Write(w); err != nil {
 			return err
 		}
@@ -600,6 +645,13 @@ func (s *Store) commit(m *Map, rev int, label string, after *Patch) error {
 	})
 	if err != nil {
 		return err
+	}
+	if !reflect.DeepEqual(layers, m.Layers) {
+		step.Layers = true
+		if err := s.writeJSON(s.stepPath(m, step.ID)+".layers", layerChange{m.Layers, layers}); err != nil {
+			return err
+		}
+		m.setLayers(layers)
 	}
 	drop := slices.Clone(m.History[m.Done:]) // a new change ends what could be redone
 	m.History = append(m.History[:m.Done:m.Done], step)
@@ -613,27 +665,33 @@ func (s *Store) commit(m *Map, rev int, label string, after *Patch) error {
 		}
 	}
 	m.Done, m.NextStep = len(m.History), step.ID+1
-	if err := s.move(m, file, after, step.ID, false); err != nil {
+	if err := s.move(m, after, step.ID, false); err != nil {
 		return err
 	}
 	for _, d := range drop {
 		os.Remove(s.stepPath(m, d.ID))
+		os.Remove(s.stepPath(m, d.ID) + ".layers")
 	}
-	return nil
+	if !slices.ContainsFunc(drop, func(d Step) bool { return d.Layers }) {
+		return nil
+	}
+	return s.sweep(m)
+}
+
+func (m *Map) setLayers(layers []Layer) {
+	m.Layers = layers
+	m.Generated = layers[0].From
 }
 
 // move records what is about to happen, then writes the heights.
-func (s *Store) move(m *Map, file *os.File, p *Patch, step int, undo bool) error {
+func (s *Store) move(m *Map, p *Patch, step int, undo bool) error {
 	m.Rev++
 	m.Updated = time.Now().UTC()
 	m.Last = &lastStep{step, undo}
 	if err := s.write(s.path(m.ID), m); err != nil {
 		return err
 	}
-	if err := p.apply(file, m.Size); err != nil {
-		return err
-	}
-	return file.Sync()
+	return s.applyTo(m, p)
 }
 
 func (s *Store) applyTo(m *Map, p *Patch) error {
@@ -699,12 +757,18 @@ func (s *Store) Undo(id string, rev int, redo bool) (*Map, *Patch, error) {
 			changed = after
 			m.Done = i + 1
 		}
-		file, err := os.OpenFile(s.path(id, "heights.r32"), os.O_RDWR, 0)
-		if err != nil {
-			return err
+		if m.History[i].Layers {
+			c, err := readJSON[layerChange](s.stepPath(m, m.History[i].ID) + ".layers")
+			if err != nil {
+				return err
+			}
+			if redo {
+				m.setLayers(c.After)
+			} else {
+				m.setLayers(c.Before)
+			}
 		}
-		defer file.Close()
-		return s.move(m, file, changed, m.History[i].ID, !redo)
+		return s.move(m, changed, m.History[i].ID, !redo)
 	})
 	return m, changed, err
 }

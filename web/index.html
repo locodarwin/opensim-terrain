@@ -25,9 +25,11 @@
 
   <nav id="tabs" role="tablist" aria-label="Tools">
     <button type="button" role="tab" id="tab-generate" aria-controls="generate" aria-selected="true">Generate</button>
+    <button type="button" role="tab" id="tab-shape" aria-controls="shape" aria-selected="false" tabindex="-1">Shape</button>
+    <button type="button" role="tab" id="tab-draw" aria-controls="draw" aria-selected="false" tabindex="-1">Draw</button>
     <button type="button" role="tab" id="tab-sculpt" aria-controls="sculpt" aria-selected="false" tabindex="-1">Sculpt</button>
     <button type="button" role="tab" id="tab-select" aria-controls="select" aria-selected="false" tabindex="-1">Select</button>
-    <button type="button" role="tab" id="tab-shape" aria-controls="shape" aria-selected="false" tabindex="-1">Shape</button>
+    <button type="button" role="tab" id="tab-layers" aria-controls="layers" aria-selected="false" tabindex="-1">Layers</button>
     <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="false" tabindex="-1">Files</button>
     <button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="false" tabindex="-1">Details</button>
   </nav>
@@ -159,6 +161,50 @@
       <p class="hint">Terraces start at the water level.</p>
     </div>
   </form>
+
+  <form id="draw" class="tab" role="tabpanel" aria-labelledby="tab-draw" autocomplete="off" hidden>
+    <fieldset class="choices three">
+      <legend>Draw on the ground</legend>
+      <label><input type="radio" name="draw" value="road">Road</label>
+      <label><input type="radio" name="draw" value="river">River</label>
+      <label><input type="radio" name="draw" value="channel">Channel</label>
+      <label><input type="radio" name="draw" value="lake">Lake</label>
+      <label><input type="radio" name="draw" value="harbour">Harbour</label>
+      <label><input type="radio" name="draw" value="pad">Building pad</label>
+      <label><input type="radio" name="draw" value="ridge">Ridge</label>
+      <label><input type="radio" name="draw" value="valley">Valley</label>
+      <label><input type="radio" name="draw" value="cliff">Cliff</label>
+    </fieldset>
+    <p class="note" id="draw-limits" hidden></p>
+    <p class="hint" id="draw-hint">Pick one, then click on the ground. Or click a line that is there already to move or change it. Each is a layer of its own, so brushing or new terrain doesn't use it up.</p>
+    <div class="group" id="draw-settings" hidden>
+      <p class="note" id="draw-name" role="status"></p>
+      <div class="group" id="draw-fields"></div>
+      <p class="hint" id="draw-about"></p>
+      <div class="pair">
+        <button type="button" id="draw-finish" class="primary">Finish</button>
+        <button type="button" id="draw-drop">Drop it</button>
+        <button type="button" id="draw-done">Done</button>
+        <button type="button" id="draw-delete">Delete</button>
+      </div>
+    </div>
+  </form>
+
+  <div id="layers" class="tab" role="tabpanel" aria-labelledby="tab-layers" hidden>
+    <p class="hint">What the map is made of, the latest on top. Each works on what is below it.</p>
+    <div class="pair">
+      <button type="button" id="layer-edit">Edit</button>
+      <button type="button" id="layer-rename">Rename</button>
+      <button type="button" id="layer-delete">Delete</button>
+    </div>
+    <div class="pair">
+      <button type="button" id="layer-up">Move up</button>
+      <button type="button" id="layer-down">Move down</button>
+    </div>
+    <ul id="layer-list"></ul>
+    <p class="hint" id="no-layers">Save the map to see its layers.</p>
+    <p class="hint">Hand edits are kept as height added or taken away, so they ride on whatever is below. To keep a place at one height whatever happens beneath it, draw a building pad.</p>
+  </div>
 
   <form id="select" class="tab" role="tabpanel" aria-labelledby="tab-select" autocomplete="off" hidden>
     <fieldset class="choices">
@@ -389,12 +435,14 @@
     <button type="button" id="reset">Reset view</button>
     <svg id="compass" viewBox="-20 -20 40 40" role="img" aria-label="Compass"><g><path d="M0-10 4 6 0 3-4 6z"/><text y="-12">N</text></g></svg>
   </div>
+  <svg id="lines" hidden></svg>
   <svg id="path" hidden><polygon class="under"/><polygon/></svg>
   <div id="proposal" hidden>
     <p id="proposal-text"></p>
     <div id="placing">
     <label class="check" id="within-row"><input id="within" type="checkbox" checked> Only the selected area</label>
     <label id="blend-row" class="unit">Blend over <input id="blend" type="number" min="0" max="1000" step="1" value="20"> m</label>
+    <label class="check" id="keep-row"><input id="keep" type="checkbox" checked> <span id="keep-text"></span></label>
     </div>
     <button type="button" id="use" class="primary">Use this terrain</button>
     <button type="button" id="save-new">Save as a new map</button>

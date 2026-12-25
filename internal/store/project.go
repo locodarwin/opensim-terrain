@@ -27,9 +27,13 @@ type project struct {
 	Generated *terrain.Params `json:"generated,omitempty"`
 	Snapshots []Snapshot      `json:"snapshots"`
 	Areas     Areas           `json:"areas"`
+	Layers    []Layer         `json:"layers"`
 }
 
-const projectFormat = "opensim-terrain project"
+const (
+	projectFormat = "opensim-terrain project"
+	maxDetails    = 32 << 20 // bytes; many layers with long lines
+)
 
 // Export writes a map, its details and its snapshots as one ZIP file.
 func (s *Store) Export(id string, w io.Writer) error {
@@ -41,11 +45,15 @@ func (s *Store) Export(id string, w io.Writer) error {
 		}
 		e := json.NewEncoder(f)
 		e.SetIndent("", "  ")
-		err = e.Encode(project{projectFormat, 1, m.Name, m.Notes, m.Tags, m.Size, m.Water, m.Created, m.Generated, m.Snapshots, m.Areas})
+		err = e.Encode(project{projectFormat, 1, m.Name, m.Notes, m.Tags, m.Size, m.Water, m.Created, m.Generated, m.Snapshots, m.Areas, m.Layers})
 		if err != nil {
 			return err
 		}
-		for _, name := range append(m.files(), m.Areas.files()...) {
+		files, err := s.files(m)
+		if err != nil {
+			return err
+		}
+		for _, name := range files {
 			f, err := z.Create(filepath.ToSlash(name))
 			if err != nil {
 				return err
@@ -76,7 +84,7 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 	}
 	defer f.Close()
 	var p project
-	if err := json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&p); err != nil || p.Format != projectFormat {
+	if err := json.NewDecoder(io.LimitReader(f, maxDetails)).Decode(&p); err != nil || p.Format != projectFormat {
 		return nil, bad("this ZIP file is not a project from OpenSim Terrain")
 	}
 	if p.Version != 1 {
@@ -89,7 +97,7 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 		return nil, bad("the project is damaged")
 	}
 	m := &Map{Name: CleanName(p.Name), Notes: p.Notes, Tags: cleanTags(p.Tags), Size: p.Size, Water: p.Water,
-		Created: p.Created, Updated: time.Now().UTC(), Rev: 1, Generated: p.Generated, Areas: p.Areas}
+		Created: p.Created, Updated: time.Now().UTC(), Rev: 1, Generated: p.Generated, Areas: p.Areas, Layers: p.Layers}
 	if m.Generated != nil {
 		g := *m.Generated
 		g.Step = 1
@@ -97,13 +105,40 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 			m.Generated = nil
 		}
 	}
-	from := []string{"heights.r32"}
+	if len(m.Layers) == 0 { // from an older version
+		m.Layers = []Layer{{ID: newID(), Kind: Ground, Name: groundName(m.Generated), From: m.Generated}}
+	}
+	if err := checkLayers(m.Layers); err != nil {
+		return nil, err
+	}
+	stacks, ofSnapshots := [][]Layer{m.Layers}, map[string][]Layer{}
+	from := append([]string{"heights.r32"}, m.Areas.files()...)
 	for _, sn := range p.Snapshots {
 		if !validID.MatchString(sn.ID) || m.snapshot(sn.ID) >= 0 {
 			return nil, bad("the project is damaged")
 		}
-		m.Snapshots = append(m.Snapshots, Snapshot{sn.ID, CleanName(sn.Name), sn.Created})
+		m.Snapshots = append(m.Snapshots, Snapshot{sn.ID, CleanName(sn.Name), sn.Created, sn.Layers})
 		from = append(from, path.Join("snapshots", sn.ID+".r32"))
+		if sn.Layers {
+			f, err := z.Open(path.Join("snapshots", sn.ID+".layers"))
+			if err != nil {
+				return nil, bad("the project is damaged: the layers of %q are missing", sn.Name)
+			}
+			var layers []Layer
+			err = json.NewDecoder(io.LimitReader(f, maxDetails)).Decode(&layers)
+			f.Close()
+			if err != nil {
+				return nil, bad("the project is damaged: the layers of %q can't be read", sn.Name)
+			}
+			if err := checkLayers(layers); err != nil {
+				return nil, err
+			}
+			stacks = append(stacks, layers)
+			ofSnapshots[sn.ID] = layers
+		}
+	}
+	for _, name := range layerFiles(stacks) {
+		from = append(from, path.Join("layers", name))
 	}
 	return s.add(m, func(dir string) error {
 		for _, name := range from {
@@ -112,31 +147,28 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 				return bad("the project is damaged: %s is missing", name)
 			}
 			err = writeFile(filepath.Join(dir, filepath.FromSlash(name)), func(w io.Writer) error {
-				return copyHeights(w, in, p.Size)
+				return importLayer(w, in, name, p.Size)
 			})
 			in.Close()
 			if err != nil {
 				return err
 			}
 		}
-		for _, name := range m.Areas.files() {
-			in, err := z.Open(name)
-			if err != nil {
-				return bad("the project is damaged: %s is missing", name)
-			}
-			err = writeFile(filepath.Join(dir, name), func(w io.Writer) error {
-				if _, err := io.CopyN(w, in, int64(terrain.AreaBytes(p.Size))); err != nil {
-					return bad("the project is damaged: %s is cut short", name)
-				}
-				return nil
-			})
-			in.Close()
-			if err != nil {
+		for id, layers := range ofSnapshots {
+			if err := s.writeJSON(filepath.Join(dir, "snapshots", id+".layers"), layers); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// copyArea copies exactly one area.
+func copyArea(w io.Writer, r io.Reader, name string, size int) error {
+	if _, err := io.CopyN(w, r, int64(terrain.AreaBytes(size))); err != nil {
+		return bad("the project is damaged: %s is cut short", name)
+	}
+	return nil
 }
 
 // copyHeights copies exactly one map's worth of usable heights.

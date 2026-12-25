@@ -66,7 +66,7 @@ under the same numbers.
 | M06 | Areas and generator control | **Built.** Selections, protected areas, presets, a gallery of seeds, height curve |
 | M07 | More landforms | **Built.** Archipelago, canyons, mesas, volcano, dunes, coastline, lagoon, valley, sketch to terrain |
 | M08 | Natural processes | **Built.** Rain erosion, rivers, beaches, terraces |
-| M09 | Paths, water and building areas | Layers, then roads, rivers, lakes, building pads, ridges, cliffs, harbours |
+| M09 | Paths, water and building areas | **Built.** Layers, roads, rivers, channels, lakes, harbours, building pads, ridges, valleys, cliffs |
 | M10 | Bigger exchanges | OAR archives, real-world elevation, 3D models, map pictures |
 | M11 | Whole-map tools | Move, copy and turn areas; restretch, smooth, flip, resize and combine maps; lower the edges into the sea |
 | M12 | Measuring and reading a map | Readout under the pointer, top-down view, mini-map, profiles, contours, grids, steepness and height colours |
@@ -76,7 +76,7 @@ under the same numbers.
 | M16 | Connected to a grid | Send to and fetch from running regions, with backups and a list of regions |
 | M17 | Sharing it | Accounts, a documented web API, a published container image |
 
-How the first eight were checked:
+How the first nine were checked:
 
 - Files load into real OpenSim 0.9.3.0 regions the right way round. `.r32` comes
   back from `terrain save` identical; `.ter` and `.raw` within their precision.
@@ -94,7 +94,7 @@ The first and fourth were confirmed on 24 December 2026.
 | Who uses it? | One person or a trusted group. No accounts. |
 | How is it protected? | Listens on this machine only unless told otherwise. Optional shared password. HTTPS comes from a reverse proxy. |
 | Where do maps live? | On the server, in one data folder that is easy to back up. |
-| What happens to edits when regenerating? | The map is replaced and undo brings it back. Layers in M09 remove the conflict. |
+| What happens to edits when regenerating? | They stay on top of the new ground unless you say otherwise. Hand edits are kept as height added or taken away. |
 | Can a map be repeated? | Yes. The seed and settings are saved with it, and the same app version gives the same map. |
 | Two tabs on one map? | The older tab is told to reload instead of overwriting newer work. |
 | Which browsers? | Current desktop Chrome, Edge, Firefox and Safari. No phone or tablet editing. |

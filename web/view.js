@@ -220,11 +220,32 @@ export class TerrainView {
     this.redraw();
   }
 
-  measure() {
-    let low = Infinity, high = -Infinity;
-    for (const h of this.heights) { if (h < low) low = h; if (h > high) high = h; }
-    this.low = low;
-    this.high = high;
+  // Finds the lowest and highest places. With tiles, only those have changed
+  // since the last time.
+  measure(tiles) {
+    const { heights } = this, side = this.texel === 1 ? Math.sqrt(heights.length) : 0, across = side / SAVED;
+    if (!tiles || this.lows?.length !== across * across) {
+      // A rough map is taken as one long row.
+      this.lows = new Float32Array(side ? across * across : 1);
+      this.highs = new Float32Array(this.lows.length);
+      tiles = this.lows.keys();
+    }
+    const wide = side ? SAVED : heights.length, tall = side ? SAVED : 1;
+    for (const t of tiles) {
+      const start = side ? Math.floor(t / across) * SAVED * side + (t % across) * SAVED : 0;
+      let low = Infinity, high = -Infinity;
+      for (let y = 0; y < tall; y++) {
+        for (let i = start + y * side, end = i + wide; i < end; i++) {
+          const h = heights[i];
+          if (h < low) low = h;
+          if (h > high) high = h;
+        }
+      }
+      this.lows[t] = low;
+      this.highs[t] = high;
+    }
+    this.low = Math.min(...this.lows);
+    this.high = Math.max(...this.highs);
   }
 
   // Puts a patch's tiles into the map.
@@ -241,9 +262,18 @@ export class TerrainView {
       east = Math.max(east, x + SAVED); north = Math.max(north, y + SAVED);
     });
     if (!tiles.length) return;
-    this.measure();
+    this.measure(tiles);
     this.setWater(this.uniforms.water.value);
-    this.changed(west, south, east - west, north - south);
+    if (tiles.length * SAVED * SAVED * 4 > (east - west) * (north - south)) return this.changed(west, south, east - west, north - south);
+    for (const t of tiles) this.changed((t % across) * SAVED, Math.floor(t / across) * SAVED, SAVED, SAVED); // a thin line across a large map
+  }
+
+  // A copy of one tile's heights.
+  tile(t) {
+    const across = this.size / SAVED, out = new Float32Array(SAVED * SAVED);
+    const from = Math.floor(t / across) * SAVED * this.size + (t % across) * SAVED;
+    for (let row = 0; row < SAVED; row++) out.set(this.heights.subarray(from + row * this.size, from + row * this.size + SAVED), row * SAVED);
+    return out;
   }
 
   // Sends part of the heights to the graphics card after they were altered.

@@ -9,6 +9,8 @@ import { Shaper } from './shape.js';
 import { Importer } from './importer.js';
 import { Sculptor } from './sculpt.js';
 import { Selector } from './select.js';
+import { Drawer } from './draw.js';
+import { Layers } from './layers.js';
 import { Areas, SELECTED, PROTECTED } from './areas.js';
 import { differences } from './compare.js';
 
@@ -25,6 +27,8 @@ let comparing = null; // the change at each metre, while two versions are compar
 let view;
 let sculptor;
 let selector;
+let drawer;
+let layers;
 
 const sizes = [];
 for (let s = 256; s <= 4096; s += 256) sizes.push(new Option(`${s} × ${s} m`, s));
@@ -61,7 +65,7 @@ async function propose(source, size, name, step = 1) {
   if (source.upload === undefined) importer.close();
   if (!source.generate) generator.stop();
   if (!source.process) shaper.clear();
-  draft = { source, size, name, ready: false, sent: { ...source, into: into(size) } };
+  draft = { source, size, name, ready: false, sent: { ...source, into: into(size, source.process) } };
   if (!map) history.replaceState(null, '', source.generate ? `#${new URLSearchParams(source.generate)}` : '#');
   showDraft();
   if (!step || step === 1) status('Working…');
@@ -85,12 +89,14 @@ async function propose(source, size, name, step = 1) {
 }
 
 // Says how new terrain goes into the open map, if some of the map has to stay.
-function into(size) {
-  if (!map || size !== map.size || !(areas?.selected || areas?.protected)) return undefined;
-  const blend = $('blend');
-  return { map: map.id, within: areas.selected > 0 && $('within').checked, blend: blend.checkValidity() ? Number(blend.value) : 0 };
+function into(size, process) {
+  if (!map || size !== map.size) return undefined;
+  const blend = $('blend'), limited = areas?.selected || areas?.protected, within = Boolean(areas?.selected) && $('within').checked;
+  const keep = !process && !within && map.layers.length > 1 && $('keep').checked;
+  if (!limited && !keep) return undefined;
+  return { map: map.id, within, blend: limited && blend.checkValidity() ? Number(blend.value) : 0, keep };
 }
-for (const id of ['within', 'blend']) {
+for (const id of ['within', 'blend', 'keep']) {
   $(id).addEventListener('input', () => { if (draft && map) propose(draft.source, draft.size, draft.name); });
 }
 
@@ -114,6 +120,9 @@ function showDraft() {
     $('save-new').hidden = $('cancel').hidden = !map;
     $('use').disabled = $('save-new').disabled = !draft.ready;
     $('within-row').hidden = !map || !fits || !areas?.selected;
+    const over = !map || !fits || draft.source.process || (areas?.selected && $('within').checked) ? [] : map.layers.slice(1);
+    $('keep-row').hidden = !over.length;
+    $('keep-text').textContent = `Keep what's on top: ${over.slice(0, 3).map((l) => l.name).join(', ')}${over.length > 3 ? ` and ${over.length - 3} more` : ''}`;
     $('blend-row').hidden = !map || !fits || !(areas?.protected || (areas?.selected && $('within').checked));
   }
   showAreas();
@@ -128,6 +137,8 @@ function showAreas() {
   selector?.show(areas);
   $('limits').hidden = !any;
   $('limits-off').hidden = !areas?.selected;
+  $('draw-limits').hidden = !any;
+  $('draw-limits').textContent = areas?.selected ? 'Drawings only change the selected area.' : 'Drawings leave protected ground alone.';
   $('limits-text').textContent = areas?.selected ? 'Brushes only work in the selected area.' : 'Brushes leave protected ground alone.';
 }
 
@@ -183,6 +194,8 @@ function know(next) {
   $('snapshots').replaceChildren(...map.snapshots.map(snapshotRow));
   showChoices();
   sculptor.setMap(map);
+  drawer.setMap(map);
+  layers.setMap(map);
   showButtons();
   showExport();
   if (changed) showLoss();
@@ -203,6 +216,8 @@ function start(params) {
   $('snapshots').replaceChildren();
   $('compare').hidden = true;
   sculptor.setMap(null);
+  drawer.setMap(null);
+  layers.setMap(null);
   $('saved').className = '';
   $('saved').textContent = 'Not saved yet';
   document.title = 'OpenSim Terrain';
@@ -218,6 +233,7 @@ function leave() {
   request?.abort();
   generator.stop();
   shaper.clear();
+  drawer.clear();
   importer.close();
   saver.reset();
   draft = areas = null;
@@ -329,6 +345,7 @@ function cancel() {
 // Sculpting an unsaved map saves it first, so there is something to add to.
 function beginStroke() {
   if (undoing) return false;
+  if (layers.busy || (drawer.saving && !drawer.on)) return status('Still working on the last change. Try again in a moment.', true);
   if (comparing) return status('Stop comparing first.', true);
   if (saver.stuck) return failed(saver.stuck);
   if (draft && map) return status('Use or cancel the new terrain first.', true);
@@ -358,8 +375,27 @@ async function finishStroke(label, stroke) {
   }).catch(failed);
 }
 
+// Changes the map's layers, and shows what that did to the ground.
+async function changeLayers(what) {
+  const { id } = map;
+  status('Working…');
+  const answer = await saver.run(async () => {
+    const done = await api.changeLayers(id, { rev: revs.get(id), ...what });
+    revs.set(id, done.map.rev); // the page may be showing another map by now
+    return done;
+  });
+  if (map?.id !== id) return null;
+  drawer.lift();
+  view.applyTiles(answer.tiles, answer.data);
+  know(answer.map);
+  describe(map.size);
+  return answer;
+}
+
 let undoing = false;
 async function undo(redo) {
+  if (!redo && drawer.back()) return;
+  if (drawer.drawing || drawer.drag || layers.busy) return;
   if (!map || sculptor.stroke || draft || comparing || undoing || !(saver.busy || (redo ? map.redo : map.undo))) return;
   undoing = true;
   const id = map.id;
@@ -371,6 +407,7 @@ async function undo(redo) {
       return done;
     });
     if (!step || map?.id !== id) return;
+    drawer.lift();
     view.applyTiles(step.tiles, step.data);
     know(step.map);
     describe(map.size);
@@ -411,7 +448,7 @@ for (const id of ['name', 'notes', 'tags']) {
     if (map && id === 'name' && !$('name').value.trim()) $('name').value = map.name;
   });
 }
-$('water').addEventListener('input', () => { setWater(Number($('water').value)); detail('water'); if (draft?.source.generate) generator.waterMoved(); else shaper.waterMoved(); });
+$('water').addEventListener('input', () => { setWater(Number($('water').value)); detail('water'); drawer.waterMoved(); if (draft?.source.generate) generator.waterMoved(); else shaper.waterMoved(); });
 addEventListener('visibilitychange', () => { if (document.hidden) sendDetails(); });
 addEventListener('beforeunload', (e) => {
   sendDetails();
@@ -637,9 +674,9 @@ function choose(tab) {
   }
   if (tab.id === 'tab-files') showLoss();
   if (!view) return;
-  const chosen = { 'tab-sculpt': sculptor, 'tab-select': selector }[tab.id];
+  const chosen = { 'tab-sculpt': sculptor, 'tab-select': selector, 'tab-draw': drawer }[tab.id];
   generator.setSliding(false);
-  for (const tool of [sculptor, selector]) if (tool !== chosen) tool.use(false);
+  for (const tool of [sculptor, selector, drawer]) if (tool !== chosen) tool.use(false);
   chosen?.use(true);
   filling = chosen === selector;
   showAreas();
@@ -663,12 +700,14 @@ act('save-new', () => saveNew(''));
 act('cancel', cancel);
 act('reset', () => view.resetCamera());
 act('open-library', async () => {
+  await drawer.settle();
   await creating;
   sendDetails();
   await saver.idle();
   await library.start(map?.id);
 });
 act('new-map', async () => {
+  await drawer.settle();
   await creating;
   if (!map && draft && !confirm('This terrain isn\'t saved. Start again without it?')) return;
   start();
@@ -677,7 +716,7 @@ act('new-map', async () => {
 
 addEventListener('keydown', (e) => {
   if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open || $('seeds').open) return;
-  if (sculptor.key(e) || selector.key(e)) return e.preventDefault();
+  if (sculptor.key(e) || selector.key(e) || drawer.key(e)) return e.preventDefault();
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const key = e.key.toLowerCase();
   if (key === 'z') undo(e.shiftKey);
@@ -729,6 +768,7 @@ function follow() {
 
 try {
   view = new TerrainView($('view'), (angle) => {
+    drawer?.place();
     $('compass').firstElementChild.setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
   });
 } catch {
@@ -739,6 +779,14 @@ if (view) {
   for (const o of document.querySelectorAll('select[name=size] option')) o.disabled = o.value > view.maxTexture;
   sculptor = new Sculptor({ view, begin: beginStroke, finish: finishStroke, areas: () => areas, say: status });
   selector = new Selector({ view, begin: beginStroke, areas: theAreas, changed: areasChanged, say: status });
+  drawer = new Drawer({ view, begin: beginStroke, saved: ensureSaved, change: changeLayers, failed, say: status });
+  layers = new Layers({
+    change: changeLayers, failed, ready: beginStroke,
+    edit: (l) => {
+      choose($(l.feature ? 'tab-draw' : 'tab-generate'));
+      if (l.feature) drawer.select(l.id);
+    },
+  });
   generator.attach(view);
   addEventListener('hashchange', follow);
   follow();

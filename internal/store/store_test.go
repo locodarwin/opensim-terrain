@@ -2,7 +2,9 @@ package store
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -100,9 +102,29 @@ func TestEditsAndUndoMatchAModel(t *testing.T) {
 			t.Fatal("the heights are wrong")
 		}
 	}
-	files := must[[]os.DirEntry](t)(os.ReadDir(s.path(m.ID, "history")))
-	if len(files) != len(m.History) {
-		t.Errorf("%d history files for %d steps", len(files), len(m.History))
+	checkHistory(t, s, m)
+}
+
+// checkHistory looks for files that nothing needs, or that are missing.
+func checkHistory(t *testing.T, s *Store, m *Map) {
+	t.Helper()
+	want := len(m.History)
+	for _, step := range m.History {
+		if step.Layers {
+			want++
+		}
+	}
+	if files := must[[]os.DirEntry](t)(os.ReadDir(s.path(m.ID, "history"))); len(files) != want {
+		t.Errorf("%d history files, not %d", len(files), want)
+	}
+	var there []string
+	for _, f := range must[[]os.DirEntry](t)(os.ReadDir(s.path(m.ID, "layers"))) {
+		there = append(there, f.Name())
+	}
+	needed := layerFiles(must[[][]Layer](t)(s.stacks(m, true)))
+	slices.Sort(needed)
+	if !slices.Equal(needed, there) {
+		t.Errorf("layer files %v, not %v", there, needed)
 	}
 }
 
@@ -191,9 +213,7 @@ func TestHistoryIsBounded(t *testing.T) {
 	if total > maxHistory || len(m.History) < 10 {
 		t.Errorf("%d steps, %d bytes", len(m.History), total)
 	}
-	if files := must[[]os.DirEntry](t)(os.ReadDir(s.path(m.ID, "history"))); len(files) != len(m.History) {
-		t.Errorf("%d history files for %d steps", len(files), len(m.History))
-	}
+	checkHistory(t, s, m)
 }
 
 func TestSnapshotsDuplicatesAndProjects(t *testing.T) {
@@ -280,4 +300,21 @@ func TestBadPatchesAndIDs(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+}
+
+// wholePatch turns a full map into a patch of every tile.
+func wholePatch(m *terrain.Map) *Patch {
+	side := m.W / Tile
+	p := &Patch{Tiles: make([]uint32, side*side), Data: make([]byte, side*side*tileBytes)}
+	for t := range p.Tiles {
+		p.Tiles[t] = uint32(t)
+		out := p.Data[t*tileBytes:]
+		for y := range Tile {
+			from := (t/side*Tile+y)*m.W + t%side*Tile
+			for x, h := range m.Heights[from : from+Tile] {
+				binary.LittleEndian.PutUint32(out[(y*Tile+x)*4:], math.Float32bits(h))
+			}
+		}
+	}
+	return p
 }

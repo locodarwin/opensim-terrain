@@ -83,11 +83,23 @@ export function editMap(id, rev, label, tiles, data) {
 }
 
 export async function undo(id, rev, redo) {
-  const res = await send('POST', `${at(id)}/undo?${query(redo ? { rev, redo: '' } : { rev })}`);
+  const { about, ...patch } = await patched(await send('POST', `${at(id)}/undo?${query(redo ? { rev, redo: '' } : { rev })}`));
+  return { map: about, ...patch };
+}
+
+// Draws, moves, hides or deletes a layer. With { try: true } it only shows what
+// that would do. Gives { map, drawn, tiles, data }.
+export async function changeLayers(id, change) {
+  const { about, ...patch } = await patched(await send('POST', `${at(id)}/layers`, change));
+  return { ...about, ...patch };
+}
+
+// Reads the length of some details, the details, then a patch.
+async function patched(res) {
   const all = await res.arrayBuffer();
   const n = new DataView(all).getUint32(0, true);
-  const map = JSON.parse(new TextDecoder().decode(new Uint8Array(all, 4, n)));
+  const about = JSON.parse(new TextDecoder().decode(new Uint8Array(all, 4, n)));
   const patch = all.slice(4 + n);
   const count = new Uint32Array(patch, 0, 1)[0];
-  return { map, tiles: new Uint32Array(patch, 4, count), data: new Float32Array(patch, 4 + 4 * count) };
+  return { about, tiles: new Uint32Array(patch, 4, count), data: new Float32Array(patch, 4 + 4 * count) };
 }
