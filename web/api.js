@@ -33,6 +33,8 @@ export const listMaps = () => json('GET', 'api/maps');
 export const getMap = (id) => json('GET', at(id));
 export const createMap = (name, water, source) => json('POST', 'api/maps', { name, water, source });
 export const setDetails = (id, details) => json('PATCH', at(id), details);
+export const setTexture = (id, n, image) => json('PUT', `${at(id)}/textures/${n}`, image ?? new Blob());
+export const textureURL = (id, file) => `${at(id)}/textures/${file}`;
 export const trashMap = (id) => json('DELETE', at(id));
 export const restoreMap = (id) => json('POST', `${at(id)}/restore`);
 export const deleteMap = (id) => send('DELETE', `${at(id)}?forever`);

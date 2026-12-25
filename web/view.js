@@ -6,156 +6,20 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { TILE, RANGE, chooseTiles } from './tiles.js';
+import { TILE, chooseTiles } from './tiles.js';
 import { TILE as SAVED } from './api.js';
 import { meet } from './brush.js';
+import { daylight, shadowHeights, thin } from './light.js';
+import { USUAL } from './soil.js';
+import { Things, scatter } from './things.js';
+import * as glsl from './shaders.js';
 
 const MAX_TILES = 4096;
 const WIDE = 50, NARROW = 3; // degrees the camera sees: in 3D, and from straight above
 const CLOSER = Math.tan(NARROW * Math.PI / 360) / Math.tan(WIDE * Math.PI / 360);
-
-const heightLookup = /* glsl */`
-  uniform highp sampler2D heights;
-  uniform float size;   // metres along a side
-  uniform float texel;  // metres between heights
-  float lookUp(highp sampler2D map, vec2 p) {
-    vec2 t = clamp(p / texel, vec2(0.0), vec2(textureSize(map, 0) - 1));
-    ivec2 a = ivec2(t), b = min(a + 1, textureSize(map, 0) - 1);
-    vec2 f = t - vec2(a);
-    return mix(
-      mix(texelFetch(map, a, 0).r, texelFetch(map, ivec2(b.x, a.y), 0).r, f.x),
-      mix(texelFetch(map, ivec2(a.x, b.y), 0).r, texelFetch(map, b, 0).r, f.x), f.y);
-  }
-  float heightAt(vec2 p) { return lookUp(heights, p); }`;
-
-const vertexShader = /* glsl */`
-  ${heightLookup}
-  uniform vec3 eye;
-  in vec3 tile; // metres east, metres north, cell size
-  out vec2 ground;
-  void main() {
-    vec2 grid = position.xy;
-    vec2 p = tile.xy + grid * tile.z;
-    float reach = length(vec3(p - eye.xy, eye.z)) / (${RANGE.toFixed(1)} * tile.z);
-    p -= fract(grid * 0.5) * 2.0 * tile.z * clamp(reach * 4.0 - 3.0, 0.0, 1.0);
-    ground = min(p, size);
-    gl_Position = projectionMatrix * viewMatrix * vec4(ground.x, heightAt(ground), -ground.y, 1.0);
-  }`;
-
-const fragmentShader = /* glsl */`
-  ${heightLookup}
-  uniform float water;
-  uniform float snow; // metres above the water where it starts
-  uniform vec4 brush; // east, north, radius (0 for none), inner edge from 0 to 1
-  uniform bool square;
-  uniform float turn; // of a square brush, in radians
-  uniform vec3 mark;  // a second outline: east, north, radius
-  uniform highp sampler2D change; // metres raised or lowered, for comparing
-  uniform float scale; // metres of change with the strongest colour; 0 when not comparing
-  uniform highp sampler2D areas; // for each metre, 1 if selected plus 2 if protected
-  uniform int tint;       // 0 as it would look, 1 by height, 2 by steepness
-  uniform vec2 span;      // the lowest and highest place
-  uniform float contours; // metres from one to the next; 0 for none
-  uniform vec3 grids;     // which to draw: 256, 16 and 4 m
-  uniform vec2 steep;     // degrees that are too steep to build on and to walk; 0 for neither
-  uniform int marks; // how to show them: 0 not at all, 1 by outline, 2 filled in
-  in vec2 ground;
-  out vec4 color;
-  float speckle(vec2 p) { // cheap variation so slopes don't look painted
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    #define H(o) fract(sin(dot(i + o, vec2(127.1, 311.7))) * 43758.5453)
-    return mix(mix(H(vec2(0, 0)), H(vec2(1, 0)), f.x), mix(H(vec2(0, 1)), H(vec2(1, 1)), f.x), f.y);
-  }
-  int areaAt(vec2 p) {
-    return int(texelFetch(areas, clamp(ivec2(p + 0.5), ivec2(0), textureSize(areas, 0) - 1), 0).r * 255.0 + 0.5);
-  }
-  // How much of a pixel is on a line, where lines are at whole values of v.
-  float lineAt(float v, float width) {
-    float f = fwidth(v);
-    if (f < 1e-6) return 0.0;
-    return (1.0 - smoothstep(width - 0.5, width + 0.5, abs(fract(v - 0.5) - 0.5) / f)) * (1.0 - smoothstep(0.15, 0.4, f));
-  }
-  float gridAt(float every, float width) {
-    return max(lineAt(ground.x / every, width), lineAt(ground.y / every, width));
-  }
-  vec3 ramp(vec3 a, vec3 b, vec3 c, float t) { return t < 0.5 ? mix(a, b, t * 2.0) : mix(b, c, t * 2.0 - 1.0); }
-  void main() {
-    // Measure the slope over at least one pixel, so distant ground doesn't shimmer.
-    float e = max(texel, 0.5 * length(fwidth(ground)));
-    vec2 lo = max(ground - e, 0.0), hi = min(ground + e, size - texel);
-    vec3 n = normalize(vec3(
-      (heightAt(vec2(lo.x, ground.y)) - heightAt(vec2(hi.x, ground.y))) / max(hi.x - lo.x, texel),
-      (heightAt(vec2(ground.x, lo.y)) - heightAt(vec2(ground.x, hi.y))) / max(hi.y - lo.y, texel),
-      1.0));
-    float above = heightAt(ground) - water;
-    float vary = speckle(ground / 23.0) * 0.6 + speckle(ground / 5.0) * 0.4 - 0.5;
-    float slope = 1.0 - n.z;
-
-    vec3 c = mix(vec3(0.27, 0.39, 0.15), vec3(0.41, 0.47, 0.21), smoothstep(5.0, 90.0, above + vary * 40.0));
-    c = mix(c, vec3(0.43, 0.40, 0.36) * (1.0 + vary * 0.25), smoothstep(0.13, 0.32, slope + vary * 0.08));
-    c = mix(c, vec3(0.92, 0.94, 0.97), smoothstep(snow, snow + 40.0, above + vary * 40.0) * (1.0 - smoothstep(0.3, 0.5, slope)));
-    c = mix(vec3(0.74, 0.67, 0.48), c, smoothstep(1.0, 3.5, above + vary * 2.0));
-    c *= mix(1.0, 0.45, smoothstep(0.0, -25.0, above));
-
-    float degreesUp = degrees(acos(clamp(n.z, 0.0, 1.0)));
-    if (tint == 1) {
-      c = above < 0.0 ? ramp(vec3(0.875, 0.910, 0.933), vec3(0.318, 0.612, 0.929), vec3(0.055, 0.239, 0.494), clamp(above / min(-0.01, span.x - water), 0.0, 1.0))
-        : ramp(vec3(0.953, 0.925, 0.875), vec3(0.867, 0.506, 0.212), vec3(0.341, 0.125, 0.039), clamp(above / max(0.01, span.y - water), 0.0, 1.0));
-    } else if (tint == 2) {
-      c = ramp(vec3(0.969, 0.918, 0.851), vec3(0.867, 0.506, 0.212), vec3(0.341, 0.125, 0.039), clamp(degreesUp / 60.0, 0.0, 1.0));
-    }
-
-    if (scale > 0.0) {
-      float d = lookUp(change, ground);
-      c = vec3(0.62);
-      if (abs(d) >= 0.01) c = mix(c, d > 0.0 ? vec3(0.93, 0.36, 0.06) : vec3(0.08, 0.36, 0.86), 0.35 + 0.65 * min(1.0, abs(d) / scale));
-    }
-
-    float sun = max(dot(n, normalize(vec3(-0.62, -0.32, 0.72))), 0.0);
-    vec3 light = vec3(1.0, 0.95, 0.86) * sun * 0.78 + mix(vec3(0.27, 0.26, 0.26), vec3(0.30, 0.34, 0.39), n.z);
-    if (tint > 0) light = mix(light, vec3(1.0), 0.72); // the colours have to match the key
-    c *= c * light * light;
-    if (steep.x > 0.0 && above >= 0.0 && degreesUp > min(steep.x, steep.y)) {
-      c = mix(min(c, vec3(0.35)), degreesUp > steep.y ? vec3(0.72, 0.045, 0.047) : vec3(0.965, 0.45, 0.007), 0.62);
-    }
-    if (contours > 0.0) {
-      float v = heightAt(ground) / contours;
-      float l = max(lineAt(v, 0.6) * 0.55, lineAt(v / 5.0, 1.1) * 0.8); // every fifth is stronger
-      c = mix(c, tint > 0 ? vec3(0.05) : vec3(0.02), l);
-    }
-    if (grids.z > 0.0) c = mix(c, vec3(1.0), 0.28 * gridAt(4.0, 0.5));
-    if (grids.y > 0.0) c = mix(c, vec3(1.0), 0.5 * gridAt(16.0, 0.6));
-    if (grids.x > 0.0) c = mix(c, vec3(1.0, 0.83, 0.12), 0.95 * gridAt(256.0, 1.2));
-    if (marks > 0) {
-      int a = areaAt(ground);
-      float w = max(0.5, length(fwidth(ground)));
-      int around = (a ^ areaAt(ground + vec2(w, 0))) | (a ^ areaAt(ground - vec2(w, 0))) | (a ^ areaAt(ground + vec2(0, w))) | (a ^ areaAt(ground - vec2(0, w)));
-      float dash = mod(gl_FragCoord.x + gl_FragCoord.y, 12.0);
-      if ((a & 2) != 0 && dash < 2.5) c = mix(c, vec3(0.86, 0.13, 0.10), marks == 2 ? 0.75 : 0.4);
-      if (marks == 2 && (a & 1) != 0) c = mix(c, vec3(1.0, 0.80, 0.16), 0.38);
-      if ((around & 2) != 0) c = vec3(0.86, 0.13, 0.10);
-      if ((around & 1) != 0) c = dash < 6.0 ? vec3(1.0, 0.92, 0.45) : vec3(0.12);
-    }
-    if (brush.z > 0.0) {
-      vec2 q = (ground - brush.xy) / brush.z;
-      q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q;
-      float d = square ? max(abs(q.x), abs(q.y)) : length(q);
-      float pixel = max(fwidth(d), 1e-5);
-      float ring = abs(d - 1.0) / pixel, inner = abs(d - brush.w) / pixel;
-      if (pixel > 0.34) ring = inner = 9.0; // a hill's silhouette, not the outline
-      c = mix(c, vec3(0.0), 0.55 * (1.0 - smoothstep(2.0, 3.2, ring)));
-      c = mix(c, vec3(1.0), 1.0 - smoothstep(0.8, 1.8, ring));
-      if (brush.w > 0.02 && brush.w < 0.98) c = mix(c, vec3(1.0), 0.45 * (1.0 - smoothstep(0.4, 1.2, inner)));
-    }
-    if (mark.z > 0.0) {
-      float d = length(ground - mark.xy) / mark.z, pixel = max(fwidth(d), 1e-5);
-      float ring = pixel > 0.34 ? 9.0 : min(abs(d - 1.0), d) / pixel;
-      c = mix(c, vec3(0.0), 0.55 * (1.0 - smoothstep(2.0, 3.2, ring)));
-      c = mix(c, vec3(1.0, 0.72, 0.05), 1.0 - smoothstep(0.8, 1.8, ring));
-    }
-    color = linearToOutputTexel(vec4(c, 1.0));
-  }`;
+const STANDING = 65; // degrees, for someone who stands there
+const FINE = 2048; // the most places across that shadows are worked out for
+const OUT = 24; // how many map widths the sea goes on for
 
 function floats(values, side) {
   const t = new THREE.DataTexture(values, side, side, THREE.RedFormat, THREE.FloatType);
@@ -171,7 +35,6 @@ export class TerrainView {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.maxTexture = this.renderer.capabilities.maxTextureSize;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xb9cbd8);
     this.camera = new THREE.PerspectiveCamera(WIDE, 1, 1, 30000);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -187,14 +50,7 @@ export class TerrainView {
     this.size = 0;
     this.high = 0;
 
-    const grid = new THREE.PlaneGeometry(TILE, TILE, TILE, TILE).translate(TILE / 2, TILE / 2, 0);
-    this.tiles = new THREE.InstancedBufferGeometry();
-    this.tiles.index = grid.index;
-    this.tiles.setAttribute('position', grid.getAttribute('position'));
-    this.tileData = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TILES * 3), 3);
-    this.tileData.setUsage(THREE.DynamicDrawUsage);
-    this.tiles.setAttribute('tile', this.tileData);
-
+    this.grid = new THREE.PlaneGeometry(TILE, TILE, TILE, TILE).translate(TILE / 2, TILE / 2, 0);
     this.uniforms = {
       heights: { value: null },
       size: { value: 256 },
@@ -215,18 +71,70 @@ export class TerrainView {
       grids: { value: new THREE.Vector3() },
       steep: { value: new THREE.Vector2() },
       eye: { value: new THREE.Vector3() },
+      flipped: { value: false },
+      floorAt: { value: 0 },
+      soils: { value: null },
+      soilLow: { value: new THREE.Vector4() },
+      soilSpan: { value: new THREE.Vector4() },
+      cameraAt: { value: new THREE.Vector3() },
+      shade: { value: floats(new Float32Array([-1e9]), 1) },
+      shadows: { value: false },
+      picture: { value: null },
+      reflecting: { value: false },
+      land: { value: false },
+      screen: { value: new THREE.Vector2() },
+      time: { value: 0 },
+      night: { value: 0 },
     };
-    this.ground = new THREE.Mesh(this.tiles, new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, uniforms: this.uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide,
-    }));
-    this.ground.frustumCulled = false; // chooseTiles does it, tile by tile
-    this.ground.visible = false;
+    for (const name of ['sunDir', 'sunLight', 'underLight', 'overLight', 'horizon', 'zenith']) this.uniforms[name] = { value: new THREE.Vector3() };
+    this.setSoil(USUAL);
+    const material = (vertexShader, fragmentShader, more = {}, uniforms = this.uniforms) =>
+      new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide, ...more });
 
-    this.sea = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x2f6f8f, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }));
+    // The map, and copies of it on every side as if in a mirror, so that they
+    // meet it at its edges.
+    this.pieces = [];
+    for (const [east, north] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const tiles = new THREE.InstancedBufferGeometry();
+      tiles.index = this.grid.index;
+      tiles.setAttribute('position', this.grid.getAttribute('position'));
+      const data = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TILES * 3), 3);
+      data.setUsage(THREE.DynamicDrawUsage);
+      tiles.setAttribute('tile', data);
+      const uniforms = {
+        ...this.uniforms, origin: { value: new THREE.Vector2() }, mirrored: { value: new THREE.Vector2(east, north) }, aside: { value: east || north ? 1 : 0 },
+      };
+      const mesh = new THREE.Mesh(tiles, material(glsl.groundVertex, glsl.groundFragment, {}, uniforms));
+      mesh.frustumCulled = false; // chooseTiles does it, tile by tile
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.pieces.push({ mesh, tiles, data, east, north, origin: uniforms.origin.value });
+    }
+    this.ground = this.pieces[0].mesh;
+    this.tiles = this.pieces[0].tiles;
+
+    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material(glsl.skyVertex, glsl.skyFragment, { depthWrite: false }));
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = 1; // after the ground, for what is left
+
+    this.sides = new THREE.Mesh(new THREE.BufferGeometry(), material(glsl.sideVertex, glsl.sideFragment));
+    this.sides.frustumCulled = false;
+    this.sides.visible = false;
+
+    this.plain = new THREE.MeshBasicMaterial({ color: 0x2f6f8f, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide });
+    this.wavy = material(glsl.seaVertex, glsl.seaFragment, { transparent: true, depthWrite: false });
+    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.wavy);
     this.sea.visible = false;
-    this.scene.add(this.ground, this.sea);
+    this.scene.add(this.sky, this.sides, this.sea);
+    this.mirror = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.uniforms.picture.value = this.mirror.texture;
+    this.flat = new THREE.PerspectiveCamera(); // sees the picture in the water
+    this.flat.matrixAutoUpdate = this.flat.matrixWorldAutoUpdate = false;
+
+    this.things = new Things(this.scene, material(glsl.thingVertex, glsl.thingFragment));
+    this.show = { hour: 14.5, shadows: true, waves: false, beyond: 'none', trees: '', houses: false };
+    this.figure = null; // where the figure stands, as [east, north]
+    this.setHour(this.show.hour);
 
     this.frustum = new THREE.Frustum();
     this.box = new THREE.Box3();
@@ -254,14 +162,17 @@ export class TerrainView {
     this.uniforms.size.value = size;
     this.uniforms.texel.value = texel;
     this.ground.visible = true;
-    this.showSea();
-    this.sea.scale.set(size, 1, size);
     this.sea.position.x = size / 2;
     this.sea.position.z = -size / 2;
     if (size !== this.size) {
       this.size = size;
+      if (this.figure) this.figure = this.figure.map((v) => Math.min(size - 1, v));
+      for (const p of this.pieces) p.origin.set(p.east * size, p.north * size);
+      this.buildSides();
       this.resetCamera();
     }
+    this.surround();
+    this.furnish();
     this.redraw();
   }
 
@@ -292,6 +203,7 @@ export class TerrainView {
     this.low = Math.min(...this.lows);
     this.high = Math.max(...this.highs);
     this.uniforms.span.value.set(this.low, this.high);
+    if (tiles) this.furnish(300); // work that can wait until the ground is left alone
     this.onGround();
   }
 
@@ -386,9 +298,9 @@ export class TerrainView {
 
   // Where a place on the ground is on the canvas, as [x, y], or null if it is
   // behind the camera. Places beside the map count as level with its edge.
-  onScreen(east, north) {
+  onScreen(east, north, over = 0) {
     const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
-    const p = new THREE.Vector3(east, this.heightAt(east, north), -north).applyMatrix4(this.camera.matrixWorldInverse);
+    const p = new THREE.Vector3(east, this.heightAt(east, north) + over, -north).applyMatrix4(this.camera.matrixWorldInverse);
     if (p.z > -this.camera.near) return null;
     p.applyMatrix4(this.camera.projectionMatrix);
     return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h];
@@ -448,23 +360,146 @@ export class TerrainView {
     // Only the top of the tallest maps is white, however tall they are.
     this.uniforms.snow.value = Math.max(110, 0.62 * (this.high - level));
     this.sea.position.y = level;
+    this.uniforms.floorAt.value = Math.min(this.low ?? 0, level) - Math.max(4, this.size * 0.02);
+    if (level !== this.planted?.water) this.furnish(300);
     this.onGround();
     this.redraw();
   }
 
-  // Draws lines and colours over the ground.
-  look({ tint, contours, regions, patches, parcels, steep, build, walk }) {
+  // Draws lines and colours over the ground, and sets the scene around it.
+  look({ tint, contours, regions, patches, parcels, steep, build, walk, ...show }) {
     const { uniforms: u } = this;
-    u.tint.value = { height: 1, steepness: 2 }[tint] ?? 0;
+    u.tint.value = { height: 1, steepness: 2, soil: 3 }[tint] ?? 0;
     u.contours.value = contours;
     u.grids.value.set(regions, patches, parcels);
     u.steep.value.set(steep ? build : 0, steep ? walk : 0);
-    this.showSea();
+    const was = this.show;
+    this.show = { ...was, ...show };
+    if (this.show.hour !== was.hour) this.setHour(this.show.hour);
+    this.sea.material = this.show.waves ? this.wavy : this.plain;
+    this.surround();
+    if (['hour', 'shadows', 'trees', 'houses'].some((k) => was[k] !== this.show[k])) this.furnish();
     this.redraw();
   }
 
   // The sea would tint the colours that mean something.
-  showSea() { this.sea.visible = this.ground.visible && !this.uniforms.scale.value && !this.uniforms.tint.value; }
+  showSea() { this.sea.visible = this.ground.visible && !this.uniforms.scale.value && ![1, 2].includes(this.uniforms.tint.value); }
+
+  // What is past the map's edges. Someone who stands there sees the sea.
+  surround() {
+    const beyond = this.show.beyond === 'none' && this.standing ? 'sea' : this.show.beyond, { size } = this;
+    if (!size) return;
+    this.beyond = beyond;
+    for (const p of this.pieces.slice(1)) p.mesh.visible = beyond === 'land';
+    this.uniforms.land.value = beyond === 'land';
+    this.sides.visible = beyond !== 'land' && !this.top;
+    const wide = beyond === 'none' ? size : size * OUT;
+    this.sea.scale.set(wide, 1, wide);
+    this.showSea();
+  }
+
+  // The four walls below the map's edges.
+  buildSides() {
+    const steps = Math.min(1024, this.size), at = [], index = [];
+    for (let side = 0; side < 4; side++) {
+      for (let i = 0; i <= steps; i++) {
+        at.push(i / steps, 0, side, i / steps, 1, side);
+        if (i === steps) continue;
+        const a = (side * (steps + 1) + i) * 2;
+        index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      }
+    }
+    this.sides.geometry.dispose();
+    this.sides.geometry = new THREE.BufferGeometry();
+    this.sides.geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    this.sides.geometry.setIndex(index);
+  }
+
+  // ---- Light, shadows and things that stand on the ground
+
+  setHour(hour) {
+    const l = daylight(hour), u = this.uniforms;
+    u.sunDir.value.set(...l.dir);
+    u.sunLight.value.set(...l.sun);
+    u.underLight.value.set(...l.under);
+    u.overLight.value.set(...l.over);
+    u.horizon.value.set(...l.horizon);
+    u.zenith.value.set(...l.zenith);
+    u.night.value = l.night;
+    this.sunDir = l.dir;
+  }
+
+  // Puts the trees and houses out again and works out the shadows, now or once
+  // nothing has changed for some milliseconds.
+  furnish(wait = 0) {
+    clearTimeout(this.furnishing);
+    if (wait) {
+      this.furnishing = setTimeout(() => this.furnish(), wait);
+      return;
+    }
+    if (!this.heights) return;
+    const { show: { trees, houses, shadows }, heights, size, water } = this;
+    const list = (trees || houses) && this.texel === 1 ? scatter(heights, size, water, { trees, houses, clear: this.figure }) : [];
+    this.planted = { water, list };
+    this.things.place(['pine', 'leafy', 'house'], list);
+    const people = this.figure ? [{ kind: 'figure', x: this.figure[0], y: this.figure[1], z: this.heightAt(...this.figure), turn: 0, size: 1 }] : [];
+    this.things.place(['figure'], people);
+
+    const u = this.uniforms;
+    u.shadows.value = shadows;
+    if (shadows) {
+      const side = Math.sqrt(heights.length), k = Math.max(1, Math.ceil(side / FINE)), n = side / k, step = size / n;
+      let tops = Number.isInteger(n) ? thin(heights, side, k) : heights;
+      const across = Math.sqrt(tops.length);
+      if (list.length || people.length) {
+        if (tops === heights) tops = heights.slice();
+        for (const t of [...list, ...people]) {
+          const [r, tall] = { pine: [1.7, 9], leafy: [2.4, 6.6], house: [4.5, 5.5], figure: [0, 1.9] }[t.kind].map((v) => v * t.size), high = t.z + tall;
+          const [w, e, s, n1] = [t.x - r, t.x + r, t.y - r, t.y + r].map((v) => Math.min(across - 1, Math.max(0, Math.round(v / step))));
+          for (let y = s; y <= n1; y++) for (let x = w; x <= e; x++) if (tops[y * across + x] < high) tops[y * across + x] = high;
+        }
+      }
+      const old = u.shade.value, same = old.image.width === across;
+      const out = shadowHeights(tops, across, size / across, this.sunDir, same ? old.image.data : undefined);
+      if (same) old.needsUpdate = true;
+      else {
+        u.shade.value = floats(out, across);
+        old.dispose();
+      }
+    }
+    this.redraw();
+  }
+
+  // Stands a figure somewhere, or takes it away.
+  setFigure(at) {
+    this.figure = at;
+    this.furnish();
+  }
+
+  // Where the ground textures go.
+  setSoil({ low, span }) {
+    this.uniforms.soilLow.value.set(...low);
+    this.uniforms.soilSpan.value.set(...span);
+    if (this.scene.children.length) this.redraw();
+  }
+
+  // The four ground textures, each side pixels square as RGBA, top row first.
+  setTextures(pictures, side) {
+    const data = new Uint8Array(side * side * 16);
+    pictures.forEach((p, n) => {
+      for (let y = 0; y < side; y++) data.set(p.subarray(y * side * 4, (y + 1) * side * 4), (n * side + side - 1 - y) * side * 4);
+    });
+    const t = new THREE.DataArrayTexture(data, side, side, 4);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    t.needsUpdate = true;
+    this.uniforms.soils.value?.dispose();
+    this.uniforms.soils.value = t;
+    this.redraw();
+  }
 
   // ---- The camera
 
@@ -498,6 +533,7 @@ export class TerrainView {
     controls.minDistance = 5 * far;
     controls.maxDistance = size * 4 * far;
     this.setSculpting(this.sculpting);
+    if (size) this.surround();
   }
 
   // How many metres east and north fit on screen, from straight above.
@@ -532,6 +568,24 @@ export class TerrainView {
     this.redraw();
   }
 
+  // Sees the map as someone who is there does: at is [east, north, up] of the
+  // eyes, turn is to the left of north and tilt is upward, in radians. Null
+  // goes back to the view from before.
+  stand(to) {
+    const { camera } = this, was = this.standing;
+    if (to && !was) this.before = camera.position.clone();
+    this.standing = to;
+    if (to) camera.fov = STANDING;
+    else if (was) {
+      camera.position.copy(this.before);
+      camera.fov = this.top ? NARROW : WIDE;
+      this.controls.update();
+    }
+    this.controls.enabled = !to;
+    if (Boolean(to) !== Boolean(was)) this.surround();
+    this.redraw();
+  }
+
   // Looks north from above the southern edge.
   resetCamera() {
     const s = this.size;
@@ -556,13 +610,15 @@ export class TerrainView {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.getDrawingBufferSize(this.uniforms.screen.value);
+    this.mirror.setSize(...this.uniforms.screen.value.toArray().map((v) => Math.max(1, Math.round(v / 2))));
     this.draw();
   }
 
   redraw() {
     this.pending ??= requestAnimationFrame(() => {
       this.pending = null;
-      this.controls.update(); // keeps asking for frames while the view glides
+      if (!this.standing) this.controls.update(); // keeps asking for frames while the view glides
       this.draw();
     });
   }
@@ -572,28 +628,76 @@ export class TerrainView {
       this.renderer.render(this.scene, this.camera);
       return;
     }
-    const { camera } = this;
-    const eye = camera.position;
-    // Stay above ground, including outside the map.
-    eye.y = Math.max(eye.y, this.heightAt(eye.x, -eye.z) + 2);
-    const far = eye.distanceTo(this.controls.target);
-    camera.near = this.top ? Math.max(1, (eye.y - this.high) * 0.9) : Math.max(0.5, far / 200);
-    camera.far = this.top ? eye.y - this.low + this.size : this.size * 8 + this.high - this.low;
+    const { camera, uniforms: u, standing, size } = this, eye = camera.position;
+    const wide = size * (this.beyond === 'none' ? 8 : OUT) + this.high - this.low;
+    if (standing) {
+      const [x, y, z] = standing.at;
+      eye.set(x, z, -y);
+      camera.rotation.set(standing.tilt, standing.turn, 0, 'YXZ');
+      camera.near = 0.15;
+      camera.far = wide;
+    } else {
+      // Stay above ground, including outside the map.
+      eye.y = Math.max(eye.y, this.heightAt(eye.x, -eye.z) + 2);
+      camera.near = this.top ? Math.max(1, (eye.y - this.high) * 0.9) : Math.max(0.5, eye.distanceTo(this.controls.target) / 200);
+      camera.far = this.top ? eye.y - this.low + size : wide;
+    }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    this.frustum.setFromProjectionMatrix(
-      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    u.cameraAt.value.set(eye.x, -eye.z, eye.y);
 
     // Detail depends on the height above the ground under the camera. Using one
     // reference for the whole frame keeps neighbouring tiles in agreement.
-    this.uniforms.eye.value.set(eye.x, -eye.z, (eye.y - this.heightAt(eye.x, -eye.z)) * (this.top ? CLOSER : 1));
-    this.tiles.instanceCount = chooseTiles(this.size, this.uniforms.eye.value.toArray(), (x, y, span) => {
-      this.box.min.set(x, this.low, -y - span);
-      this.box.max.set(x + span, this.high, -y);
-      return this.frustum.intersectsBox(this.box);
-    }, this.tileData.array);
-    this.tileData.needsUpdate = true;
+    u.eye.value.set(eye.x, -eye.z, (eye.y - this.heightAt(eye.x, -eye.z)) * (this.top ? CLOSER : 1));
+    const wet = this.sea.visible && this.show.waves, level = this.water;
+    u.reflecting.value = wet && !this.top && eye.y > level && (this.low < level || this.beyond !== 'none');
+    if (u.reflecting.value) this.reflect(level);
+    this.choose(camera);
     this.renderer.render(this.scene, camera);
-    this.onTurn(this.controls.getAzimuthalAngle());
+    this.onTurn(standing ? standing.turn : this.controls.getAzimuthalAngle());
+    clearTimeout(this.waving);
+    if (wet && !this.still) {
+      this.waving = setTimeout(() => {
+        u.time.value = performance.now() / 1000 % 3600;
+        this.redraw();
+      }, 30);
+    }
+  }
+
+  // Draws what the water mirrors, by turning the world over at its surface.
+  reflect(level) {
+    const { camera, flat, renderer, uniforms: u } = this;
+    flat.projectionMatrix.copy(camera.projectionMatrix);
+    flat.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    flat.matrixWorldInverse.copy(camera.matrixWorldInverse).multiply(new THREE.Matrix4().set(1, 0, 0, 0, 0, -1, 0, 2 * level, 0, 0, 1, 0, 0, 0, 0, 1));
+    flat.matrixWorld.copy(flat.matrixWorldInverse).invert();
+    this.choose(flat);
+    const { sky, sea } = this;
+    u.flipped.value = true;
+    u.picture.value = null; // it can't be read while it is drawn on
+    sky.visible = sea.visible = false;
+    renderer.setRenderTarget(this.mirror);
+    renderer.setClearColor(0, 0);
+    renderer.clear();
+    renderer.render(this.scene, flat);
+    renderer.setRenderTarget(null);
+    sky.visible = sea.visible = true;
+    u.picture.value = this.mirror.texture;
+    u.flipped.value = false;
+  }
+
+  // Chooses the tiles that a camera sees.
+  choose(camera) {
+    this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const [x0, y0, up] = this.uniforms.eye.value.toArray();
+    for (const { mesh, tiles, data, origin } of this.pieces) {
+      if (!mesh.visible) continue;
+      tiles.instanceCount = chooseTiles(this.size, [x0 - origin.x, y0 - origin.y, up], (x, y, span) => {
+        this.box.min.set(x + origin.x, this.low, -y - origin.y - span);
+        this.box.max.set(x + origin.x + span, this.high, -y - origin.y);
+        return this.frustum.intersectsBox(this.box);
+      }, data.array);
+      data.needsUpdate = true;
+    }
   }
 }

@@ -28,6 +28,7 @@ type project struct {
 	Snapshots []Snapshot      `json:"snapshots"`
 	Areas     Areas           `json:"areas"`
 	Views     []View          `json:"views,omitempty"`
+	Soil      *Soil           `json:"soil,omitempty"`
 	Layers    []Layer         `json:"layers"`
 }
 
@@ -46,7 +47,7 @@ func (s *Store) Export(id string, w io.Writer) error {
 		}
 		e := json.NewEncoder(f)
 		e.SetIndent("", "  ")
-		err = e.Encode(project{projectFormat, 1, m.Name, m.Notes, m.Tags, m.Size, m.Water, m.Created, m.Generated, m.Snapshots, m.Areas, m.Views, m.Layers})
+		err = e.Encode(project{projectFormat, 1, m.Name, m.Notes, m.Tags, m.Size, m.Water, m.Created, m.Generated, m.Snapshots, m.Areas, m.Views, m.Soil, m.Layers})
 		if err != nil {
 			return err
 		}
@@ -109,6 +110,16 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 	if m.Views, err = checkViews(p.Views); err != nil {
 		return nil, err
 	}
+	if m.Soil = p.Soil; m.Soil != nil {
+		if err := m.Soil.check(); err != nil {
+			return nil, err
+		}
+		for _, f := range m.Soil.files() {
+			if !validTexture.MatchString(f) {
+				return nil, bad("the project is damaged")
+			}
+		}
+	}
 	if len(m.Layers) == 0 { // from an older version
 		m.Layers = []Layer{{ID: newID(), Kind: Ground, Name: groundName(m.Generated), From: m.Generated}}
 	}
@@ -117,6 +128,7 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 	}
 	stacks, ofSnapshots := [][]Layer{m.Layers}, map[string][]Layer{}
 	from := append([]string{"heights.r32"}, m.Areas.files()...)
+	from = append(from, m.Soil.files()...)
 	for _, sn := range p.Snapshots {
 		if !validID.MatchString(sn.ID) || m.snapshot(sn.ID) >= 0 {
 			return nil, bad("the project is damaged")

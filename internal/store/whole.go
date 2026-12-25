@@ -378,9 +378,13 @@ func (s *Store) Resize(ctx context.Context, id, name string, water float64, p te
 			name = strings.TrimSpace(m.Name)
 		}
 		next := newMap(name, h, water)
+		next.Soil = m.Soil
 		next.setLayers(n.layers)
 		out, err = s.add(next, func(dir string) error {
 			if err := writeFile(filepath.Join(dir, "heights.r32"), h.WriteR32); err != nil {
+				return err
+			}
+			if err := s.copyTextures(m, dir); err != nil {
 				return err
 			}
 			_, err := n.write(filepath.Join(dir, "layers"))

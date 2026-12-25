@@ -19,6 +19,11 @@ look around it in 3D, and download a file that loads straight into a region.
   patches and parcels, colours by height or steepness, ground that is too steep
   marked, figures for the whole map, saved views, and a measuring line with the
   ground seen from the side.
+- Ways to see it as it will be in-world: walk or fly over it at an avatar's height
+  and speed, the time of day, shadows, water with waves and reflections, open sea
+  or more land past the edge, and trees, houses and a person for scale. The ground
+  can show the four textures of a region, or your own, blended by height as viewers
+  do it, with the numbers and console commands to set your region up the same way.
 - A sketch pad: paint roughly where sea, land, hills and peaks go, and it fills in
   the detail.
 - Presets, your own too, a page of nine seeds to pick from, a height curve, and

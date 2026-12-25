@@ -59,11 +59,11 @@ export class MiniMap {
     const { pen, view, canvas } = this;
     if (canvas.hidden || !view.size) return;
     pen.putImageData(this.picture, 0, 0);
-    const k = SIDE / view.size, { target } = view.controls, eye = view.camera.position;
+    const k = SIDE / view.size, { target } = view.controls, eye = view.camera.position, { standing } = view;
     const at = (x, z) => [x * k, SIDE + z * k];
-    const [tx, ty] = at(target.x, target.z), [ex, ey] = at(eye.x, eye.z), dx = tx - ex, dy = ty - ey, far = Math.hypot(dx, dy);
+    const [tx, ty] = standing ? at(eye.x, eye.z) : at(target.x, target.z), [ex, ey] = at(eye.x, eye.z), dx = tx - ex, dy = ty - ey, far = Math.hypot(dx, dy);
     pen.lineWidth = 1.5;
-    if (view.top) {
+    if (view.top && !standing) {
       const [w, h] = view.span().map((v) => v * k);
       for (const [style, grow] of [['#000a', 1], ['#fff', 0]]) {
         pen.strokeStyle = style;
@@ -71,7 +71,7 @@ export class MiniMap {
       }
       return;
     }
-    const wide = Math.atan(Math.tan(view.camera.fov * Math.PI / 360) * view.camera.aspect), a = far > 0.5 ? Math.atan2(dy, dx) : -Math.PI / 2 - view.controls.getAzimuthalAngle(), reach = Math.min(SIDE * 0.55, Math.max(far, 26));
+    const wide = Math.atan(Math.tan(view.camera.fov * Math.PI / 360) * view.camera.aspect), a = far > 0.5 ? Math.atan2(dy, dx) : -Math.PI / 2 - (standing ? standing.turn : view.controls.getAzimuthalAngle()), reach = Math.min(SIDE * 0.55, Math.max(far, 26));
     pen.beginPath();
     pen.moveTo(ex, ey);
     pen.arc(ex, ey, reach, a - wide, a + wide);

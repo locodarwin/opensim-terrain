@@ -76,7 +76,8 @@ type Map struct {
 	Snapshots []Snapshot      `json:"snapshots"`
 	Areas     Areas           `json:"areas"`
 	Views     []View          `json:"views,omitempty"`
-	Layers    []Layer         `json:"layers"` // from the bottom up; never empty
+	Soil      *Soil           `json:"soil,omitempty"` // nil until it is changed
+	Layers    []Layer         `json:"layers"`         // from the bottom up; never empty
 	History   []Step          `json:"history"`
 	Done      int             `json:"done"` // how many of History are in effect; the rest can be redone
 	NextStep  int             `json:"nextStep"`
@@ -376,6 +377,7 @@ type Details struct {
 	Tags  *[]string `json:"tags"`
 	Water *float64  `json:"water"`
 	Views *[]View   `json:"views"`
+	Soil  *Soil     `json:"soil"` // its images are left as they are
 }
 
 // SetDetails rewrites a map's details.
@@ -405,6 +407,16 @@ func (s *Store) SetDetails(id string, d Details) (*Map, error) {
 				return err
 			}
 			m.Views = views
+		}
+		if d.Soil != nil {
+			if err := d.Soil.check(); err != nil {
+				return err
+			}
+			soil := &Soil{Low: d.Soil.Low, Span: d.Soil.Span}
+			if m.Soil != nil {
+				soil.Images = m.Soil.Images
+			}
+			m.Soil = soil
 		}
 		if d.Name != nil || d.Notes != nil || d.Tags != nil {
 			m.Updated = time.Now().UTC()
@@ -509,6 +521,7 @@ func (s *Store) Duplicate(id string) (*Map, error) {
 // files lists the files of a map, without its undo history.
 func (s *Store) files(m *Map) ([]string, error) {
 	files := append([]string{"heights.r32"}, m.Areas.files()...)
+	files = append(files, m.Soil.files()...)
 	for _, sn := range m.Snapshots {
 		files = append(files, filepath.Join("snapshots", sn.ID+".r32"))
 		if sn.Layers {

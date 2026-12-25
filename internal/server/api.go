@@ -52,6 +52,8 @@ func (s *server) routes(mux *http.ServeMux) {
 		"DELETE /api/uploads/{id}":                   s.dropUpload,
 		"GET /api/maps/{id}/areas/{kind}":            s.area,
 		"PUT /api/maps/{id}/areas/{kind}":            s.setArea,
+		"PUT /api/maps/{id}/textures/{n}":            s.setTexture,
+		"GET /api/maps/{id}/textures/{file}":         s.texture,
 		"GET /api/thumb.png":                         s.sample,
 		"GET /api/presets":                           s.listPresets,
 		"POST /api/presets":                          s.addPreset,
@@ -130,6 +132,7 @@ type mapView struct {
 	Snapshots []store.Snapshot `json:"snapshots"`
 	Areas     store.Areas      `json:"areas"`
 	Views     []store.View     `json:"views"`
+	Soil      *store.Soil      `json:"soil,omitempty"`
 	Layers    []layerView      `json:"layers"` // from the bottom up
 	Undo      string           `json:"undo"`   // what undoing would take back; empty for nothing
 	Redo      string           `json:"redo"`
@@ -147,7 +150,7 @@ type layerView struct {
 
 func view(m *store.Map) mapView {
 	v := mapView{ID: m.ID, Name: m.Name, Notes: m.Notes, Tags: m.Tags, Size: m.Size, Water: m.Water,
-		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots, Areas: m.Areas, Views: m.Views}
+		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots, Areas: m.Areas, Views: m.Views, Soil: m.Soil}
 	for _, l := range m.Layers {
 		v.Layers = append(v.Layers, layerView{l.ID, l.Kind, l.Name, l.Hidden, l.Mask != "", l.Feature})
 	}

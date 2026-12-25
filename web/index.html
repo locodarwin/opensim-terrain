@@ -572,6 +572,7 @@
   <div id="corner">
     <button type="button" id="measure" aria-pressed="false" title="Measure (M)">Measure</button>
     <button type="button" id="top" aria-pressed="false" title="Look straight down (T)">Top view</button>
+    <button type="button" id="walk" title="Walk or fly over the map">Walk</button>
     <button type="button" id="look-button" aria-expanded="false" aria-controls="look">View</button>
     <button type="button" id="reset">Reset view</button>
     <svg id="compass" viewBox="-20 -20 40 40" role="img" aria-label="Compass"><g><path d="M0-10 4 6 0 3-4 6z"/><text y="-12">N</text></g></svg>
@@ -580,11 +581,49 @@
     <div class="row"><h2>View</h2> <button type="button" id="look-close">Close</button></div>
     <label class="row">Colours <select name="tint">
       <option value="natural">Natural</option>
+      <option value="soil">Ground textures</option>
       <option value="height">By height</option>
       <option value="steepness">By steepness</option>
     </select></label>
     <div id="tint-height" class="ramp" hidden><i id="tint-ramp"></i><p><span id="tint-low"></span><span id="tint-water"></span><span id="tint-high"></span></p></div>
     <div id="tint-steep" class="ramp" hidden><i></i><p><span>level</span><span>30°</span><span>60° and over</span></p></div>
+    <fieldset id="soil" class="plain" hidden>
+      <legend>Ground textures</legend>
+      <ol id="soils"></ol>
+      <p class="hint" id="soil-hint"></p>
+      <table>
+        <thead><tr><th scope="col">Corner</th><th scope="col">Low</th><th scope="col">High</th></tr></thead>
+        <tbody>
+        <tr><th scope="row">North-west</th><td><input name="low1" type="number" min="-500" max="4000" step="any" value="10" required aria-label="North-west, low"></td><td><input name="span1" type="number" min="0" max="4000" step="any" value="60" required aria-label="North-west, high"></td></tr>
+        <tr><th scope="row">North-east</th><td><input name="low3" type="number" min="-500" max="4000" step="any" value="10" required aria-label="North-east, low"></td><td><input name="span3" type="number" min="0" max="4000" step="any" value="60" required aria-label="North-east, high"></td></tr>
+        <tr><th scope="row">South-west</th><td><input name="low0" type="number" min="-500" max="4000" step="any" value="10" required aria-label="South-west, low"></td><td><input name="span0" type="number" min="0" max="4000" step="any" value="60" required aria-label="South-west, high"></td></tr>
+        <tr><th scope="row">South-east</th><td><input name="low2" type="number" min="-500" max="4000" step="any" value="10" required aria-label="South-east, low"></td><td><input name="span2" type="number" min="0" max="4000" step="any" value="60" required aria-label="South-east, high"></td></tr>
+        </tbody>
+      </table>
+      <div class="pair"><button type="button" id="soil-fit">Fit to this map</button> <button type="button" id="soil-usual">OpenSim's usual</button></div>
+      <p class="hint">To have the same in your region, enter these numbers in the viewer under Region/Estate, Terrain, or paste this into the region console:</p>
+      <div class="copy"><code id="soil-commands"></code><button type="button" data-copy="soil-commands">Copy</button></div>
+      <p class="hint">Although the viewer calls it High, the second number is how far up from the first the change goes on. That is how viewers use it.</p>
+    </fieldset>
+    <h2>Scene</h2>
+    <label class="slider">Time of day <output id="hour-out"></output>
+      <input name="hour" type="range" min="0" max="24" step="0.25" value="14.5"></label>
+    <label class="check"><input type="checkbox" name="shadows" checked> Shadows</label>
+    <label class="check"><input type="checkbox" name="waves" checked> Water with waves and reflections</label>
+    <label class="row">Past the edge <select name="beyond">
+      <option value="none">Nothing</option>
+      <option value="sea">Open sea</option>
+      <option value="land">Land like this</option>
+    </select></label>
+    <label class="row">Trees <select name="trees">
+      <option value="">None</option>
+      <option value="some">Some</option>
+      <option value="many">Many</option>
+    </select></label>
+    <label class="check"><input type="checkbox" name="houses"> Houses</label>
+    <div class="row"><label class="check"><input type="checkbox" name="figure"> Person, 1.9 m tall</label> <button type="button" id="figure-here" hidden>Bring here</button></div>
+    <p class="hint">Trees, houses and the person are only for scale. They are never part of the terrain.</p>
+    <h2>Lines and marks</h2>
     <label class="row">Contour lines <select name="contours">
       <option value="0">None</option>
       <option value="1">Every 1 m</option>
@@ -619,6 +658,15 @@
     <div class="plot" hidden><svg id="profile" tabindex="0" role="img" aria-label="The ground along the line, from the side. Arrow keys read off heights."></svg><p id="profile-tip" hidden></p></div>
   </section>
   <svg id="ruler" hidden></svg>
+  <div id="figure-pin" hidden>1.9 m</div>
+  <section id="walking" tabindex="0" aria-label="Walking over the map. W, A, S, D or the arrow keys move." hidden>
+    <div>
+      <p id="walk-at"></p>
+      <p class="hint">W A S D or arrows to move, drag to look round, Shift to go faster, F to fly, E and C to go up and down, Esc to leave</p>
+    </div>
+    <button type="button" id="walk-fly" aria-pressed="false">Fly</button>
+    <button type="button" id="walk-done" class="primary">Done</button>
+  </section>
   <svg id="lines" hidden></svg>
   <svg id="path" hidden><polygon class="under"/><polygon/></svg>
   <div id="proposal" hidden>

@@ -2,6 +2,8 @@ package store
 
 import (
 	"bytes"
+	"image"
+	"image/png"
 	"math"
 	"slices"
 	"testing"
@@ -124,6 +126,18 @@ func TestPiecesTravelWithTheMap(t *testing.T) {
 	if _, err := s.SetDetails(o.ID, Details{Views: &[]View{{At: [6]float64{1e9}}}}); err == nil {
 		t.Error("a view from far away was kept")
 	}
+	var picture bytes.Buffer
+	png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 8, 8)))
+	o = must[*Map](t)(s.SetTexture(o.ID, 2, picture.Bytes()))
+	o = must[*Map](t)(s.SetDetails(o.ID, Details{Soil: &Soil{Low: [4]float64{1, 2, 3, 4}, Span: [4]float64{9, 9, 9, 9}}}))
+	if o.Soil.Images[2] == "" || o.Soil.Low[3] != 4 {
+		t.Errorf("the textures are %+v", o.Soil)
+	}
+	for n, b := range map[int][]byte{0: []byte("no image"), 7: picture.Bytes()} {
+		if _, err := s.SetTexture(o.ID, n, b); err == nil {
+			t.Errorf("texture %d was taken", n)
+		}
+	}
 	var b bytes.Buffer
 	if err := s.Export(o.ID, &b); err != nil {
 		t.Fatal(err)
@@ -134,6 +148,20 @@ func TestPiecesTravelWithTheMap(t *testing.T) {
 	}
 	if len(c.Views) != 1 || c.Views[0].Name != "From above" || c.Views[0] != o.Views[0] {
 		t.Errorf("the views came back as %+v", c.Views)
+	}
+	if kept, err := s.Texture(c.ID, c.Soil.Images[2]); err != nil || !bytes.Equal(kept, picture.Bytes()) || *c.Soil != *o.Soil {
+		t.Errorf("the textures came back as %+v: %v", c.Soil, err)
+	}
+	if _, err := s.Texture(c.ID, "map.json"); err == nil {
+		t.Error("another file was sent as a texture")
+	}
+	next := must[*Map](t)(s.Resize(ctx, c.ID, "", 20, terrain.Placement{Size: 256}, 0))
+	if _, err := s.Texture(next.ID, next.Soil.Images[2]); err != nil {
+		t.Error(err)
+	}
+	must[*Map](t)(s.SetTexture(next.ID, 2, nil))
+	if _, err := s.Texture(c.ID, c.Soil.Images[2]); err != nil {
+		t.Error("another map lost its texture")
 	}
 	addsUp(t, s, c.ID)
 	d := must[*Map](t)(s.Duplicate(c.ID))

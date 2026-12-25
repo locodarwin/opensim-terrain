@@ -16,6 +16,7 @@ import { differences } from './compare.js';
 import { MiniMap } from './minimap.js';
 import { Measurer } from './measure.js';
 import { Look } from './look.js';
+import { Walk } from './walk.js';
 import { steepness } from './figures.js';
 
 const $ = (id) => document.getElementById(id);
@@ -36,6 +37,7 @@ let layers;
 let minimap;
 let measurer;
 let look;
+let walk;
 
 const sizes = [];
 for (let s = 256; s <= 4096; s += 256) sizes.push(new Option(`${s} × ${s} m`, s));
@@ -829,7 +831,7 @@ act('new-map', async () => {
 });
 
 addEventListener('keydown', (e) => {
-  if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open || $('seeds').open) return;
+  if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open || $('seeds').open || walk?.on) return;
   if (measurer.key(e) || sculptor.key(e) || selector.key(e) || drawer.key(e)) return e.preventDefault();
   const key = e.key.toLowerCase();
   if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && (key === 't' || key === 'm')) return $(key === 't' ? 'top' : 'measure').click();
@@ -889,6 +891,7 @@ try {
     drawer?.place();
     measurer?.place();
     minimap?.place();
+    look?.place();
     $('compass').firstElementChild.setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
   }, () => {
     minimap?.changed();
@@ -915,11 +918,16 @@ if (view) {
   measurer = new Measurer(view);
   look = new Look({
     view, minimap, failed, map: () => map, ready: ensureSaved,
+    run: async (job) => {
+      const { id } = map, next = await saver.run(() => job(id));
+      if (map?.id === id) know(next);
+    },
     save: async (views) => {
       const { id } = map, next = await saver.run(() => api.setDetails(id, { views }));
       if (map?.id === id) know(next);
     },
   });
+  walk = new Walk(view, (on) => { if (on) for (const tool of [sculptor, selector]) tool.cancel?.(); });
   generator.attach(view);
   addEventListener('hashchange', follow);
   follow();

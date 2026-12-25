@@ -70,7 +70,7 @@ under the same numbers.
 | M10 | Bigger exchanges | **Built.** OAR archives, real-world elevation, 3D models, map pictures |
 | M11 | Whole-map tools | **Built.** Move, copy and turn areas; restretch, smooth, flip, resize and combine maps; lower the edges into the sea |
 | M12 | Measuring and reading a map | **Built.** Readout under the pointer, top-down view, mini-map, profiles, contours, grids, steepness and height colours |
-| M13 | Seeing it as in-world | Walk and fly, ground textures, sun, shadows, water, neighbours, trees and an avatar for scale |
+| M13 | Seeing it as in-world | **Built.** Walk and fly, ground textures, sun, shadows, water, neighbours, trees and an avatar for scale |
 | M14 | Easier to use | Folding panel, light and dark, help, progress and cancel, touch, a guided tour, version number |
 | M15 | Several regions | Checks before download, splitting a large map, matching and editing neighbours |
 | M16 | Connected to a grid | Send to and fetch from running regions, with backups and a list of regions |

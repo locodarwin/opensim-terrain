@@ -788,9 +788,13 @@ func (s *Store) CreateFrom(ctx context.Context, id, name string, water float64, 
 			return err
 		}
 		next := newMap(name, h, water)
+		next.Soil, next.Views = m.Soil, m.Views
 		next.setLayers(t.layers)
 		out, err = s.add(next, func(dir string) error {
 			if err := writeFile(filepath.Join(dir, "heights.r32"), h.WriteR32); err != nil {
+				return err
+			}
+			if err := s.copyTextures(m, dir); err != nil {
 				return err
 			}
 			for _, file := range layerFiles([][]Layer{t.layers}) {
@@ -979,6 +983,8 @@ func importLayer(w io.Writer, r io.Reader, name string, size int) error {
 		return copyHeights(w, r, size)
 	case ".bits":
 		return copyArea(w, r, name, size)
+	case ".tex":
+		return importTexture(w, r)
 	case ".piece":
 		return importPiece(w, r)
 	}
