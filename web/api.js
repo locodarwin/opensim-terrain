@@ -118,3 +118,14 @@ async function patched(res) {
   const count = new Uint32Array(patch, 0, 1)[0];
   return { about, tiles: new Uint32Array(patch, 4, count), data: new Float32Array(patch, 4 + 4 * count) };
 }
+const sim = (id) => `api/grid/${id}`;
+const region = (id, name) => `${sim(id)}/regions/${encodeURIComponent(name)}`;
+export const grid = () => json('GET', 'api/grid');
+export const addSim = (body) => json('POST', 'api/grid', body);
+export const setSim = (id, body) => json('PUT', sim(id), body);
+export const deleteSim = (id) => send('DELETE', sim(id));
+export const testSim = (id) => json('POST', `${sim(id)}/test`);
+export const lookAtRegion = (id, name) => json('GET', region(id, name));
+export const sendToRegion = (id, name, map, withoutBackup) => json('POST', `${region(id, name)}/send`, { map, withoutBackup });
+export const fetchRegion = (id, name, backup) => json('POST', `${region(id, name)}/fetch`, { backup });
+export const putBackupBack = (id, backup) => json('POST', `${sim(id)}/backups/${backup}`);

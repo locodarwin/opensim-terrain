@@ -607,6 +607,23 @@
       <p class="hint">Put maps of neighbouring regions together and edit them as one landscape, across their borders.</p>
       <button type="button" id="open-board">Arrange regions…</button>
     </div>
+    <div class="group">
+      <h2>Running regions</h2>
+      <p id="grid-empty" class="hint">Send maps straight to regions that are running, and fetch their terrain. This needs OpenSim's remote admin.</p>
+      <div id="grid-rest" class="group" hidden>
+        <ul id="region-list" role="radiogroup" aria-label="Running regions"></ul>
+        <div class="pair">
+          <button type="button" id="send-region" class="primary">Send this map</button>
+          <button type="button" id="fetch-region">Fetch its terrain</button>
+        </div>
+        <p id="region-fit" class="hint" role="status"></p>
+        <details id="backups" hidden>
+          <summary id="backups-of"></summary>
+          <ul id="backup-list"></ul>
+        </details>
+      </div>
+      <button type="button" id="open-sims">Add a simulator…</button>
+    </div>
   </div>
 
   <div id="details" class="tab" role="tabpanel" aria-labelledby="tab-details" hidden>
@@ -819,6 +836,59 @@
     <button class="primary">Edit together</button>
   </form>
   <p id="board-problem" class="bad" role="alert"></p>
+</dialog>
+
+<dialog id="sims" aria-labelledby="sims-title">
+  <header>
+    <h1 id="sims-title">Simulators</h1>
+    <span><select id="sim-choice" aria-label="Which simulator"></select></span>
+    <span class="space"></span>
+    <button type="button" id="close-sims">Close</button>
+  </header>
+  <form id="sim" class="group" autocomplete="off">
+    <details>
+      <summary>What OpenSim needs</summary>
+      <p class="hint">Put this in OpenSim.ini with a password of your own, then restart the simulator. Only these four commands are let through.</p>
+      <div class="copy"><code id="admin-ini">[RemoteAdmin]
+enabled = true
+access_password = "choose one"
+enabled_methods = admin_get_opensim_version|admin_get_agent_count|admin_load_heightmap|admin_save_heightmap</code><button type="button" data-copy="admin-ini">Copy</button></div>
+    </details>
+    <div class="columns">
+      <label class="stack">Name <input name="name" maxlength="120" placeholder="Home grid"></label>
+      <label class="stack">Address <input name="address" required maxlength="300" placeholder="http://192.168.1.20:9000" spellcheck="false"></label>
+      <label class="stack">Remote admin password <input name="password" type="password" maxlength="1000" autocomplete="new-password"></label>
+    </div>
+    <fieldset class="plain">
+      <legend>How terrain gets there</legend>
+      <label class="check"><input type="radio" name="way" value="folder" checked> Through a folder that the simulator and this app can both reach</label>
+      <label class="check"><input type="radio" name="way" value="link"> Through a link to this app</label>
+      <div id="by-folder" class="group">
+        <label class="stack">That folder, as the simulator's machine sees it <input name="folder" maxlength="1000" spellcheck="false"></label>
+        <p class="hint">This app has it at <b id="share"></b>. On one machine the two are the same.</p>
+      </div>
+      <div id="by-link" class="group">
+        <label class="stack">This app, as the simulator's machine sees it <input name="app" maxlength="300" spellcheck="false"></label>
+        <p class="hint">Heights arrive rounded by a few millimetres. Terrain can't be fetched this way, and backups stay on the simulator's machine.</p>
+      </div>
+    </fieldset>
+    <fieldset class="plain">
+      <legend>Regions</legend>
+      <ul id="sim-regions"></ul>
+      <div class="pair">
+        <button type="button" id="add-region">Add a region</button>
+        <button type="button" id="read-regions">Read Regions.ini…</button>
+        <input type="file" id="region-file" accept=".ini,.txt" multiple hidden>
+      </div>
+    </fieldset>
+    <ul id="sim-results" role="status"></ul>
+    <p id="sim-problem" class="bad" role="alert"></p>
+    <div class="row">
+      <button type="button" id="delete-sim">Take it off the list</button>
+      <span class="space"></span>
+      <button class="primary">Save and check</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="seeds" aria-labelledby="seeds-title">

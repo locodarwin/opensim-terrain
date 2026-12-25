@@ -9,6 +9,9 @@
 //	maps/<id>/*.bits          the areas that are selected and protected
 //	stamps/<id>.json, .r32    shapes to press into any map
 //	presets/<id>.json         settings for generating terrain
+//	sims/<id>.json            running simulators and their regions, with passwords
+//	backups/<id>.r32          what was in a region before it was replaced
+//	share/                    files on their way to and from simulators
 //	tmp/                      work in progress, emptied at start
 package store
 
@@ -136,6 +139,7 @@ type lastStep struct {
 // Store is a folder of maps.
 type Store struct {
 	dir   string
+	share string // the folder that simulators can reach
 	cache cache
 
 	mu    sync.Mutex
@@ -153,12 +157,13 @@ func Open(dir string) (*Store, error) {
 	if err := os.RemoveAll(tmp); err != nil {
 		return nil, err
 	}
-	for _, d := range []string{filepath.Join(dir, "maps"), filepath.Join(dir, "stamps"), filepath.Join(dir, "presets"), tmp} {
+	for _, d := range []string{filepath.Join(dir, "maps"), filepath.Join(dir, "stamps"), filepath.Join(dir, "presets"), filepath.Join(dir, "sims"), filepath.Join(dir, "backups"), tmp} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
 	}
-	return &Store{dir: dir, locks: map[string]*mapLock{}}, nil
+	s := &Store{dir: dir, locks: map[string]*mapLock{}}
+	return s, s.SetShare(filepath.Join(dir, "share"))
 }
 
 // TempDir is a folder for work in progress on the same disk as the maps.

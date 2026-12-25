@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/locodarwin/opensim-terrain/internal/format"
+	"github.com/locodarwin/opensim-terrain/internal/opensim"
 	"github.com/locodarwin/opensim-terrain/internal/store"
 	"github.com/locodarwin/opensim-terrain/internal/terrain"
 )
@@ -62,6 +63,15 @@ func (s *server) routes(mux *http.ServeMux) {
 		"PUT /api/maps/{id}/textures/{n}":            s.setTexture,
 		"GET /api/maps/{id}/textures/{file}":         s.texture,
 		"GET /api/jobs/{name}":                       s.job,
+		"GET /api/grid":                              s.grid,
+		"POST /api/grid":                             s.addSim,
+		"PUT /api/grid/{id}":                         s.setSim,
+		"DELETE /api/grid/{id}":                      s.deleteSim,
+		"POST /api/grid/{id}/test":                   s.testSim,
+		"GET /api/grid/{id}/regions/{region}":        s.look,
+		"POST /api/grid/{id}/regions/{region}/send":  s.sendToRegion,
+		"POST /api/grid/{id}/regions/{region}/fetch": s.fetchRegion,
+		"POST /api/grid/{id}/backups/{backup}":       s.putBack,
 		"GET /api/about":                             s.about,
 		"GET /api/thumb.png":                         s.sample,
 		"GET /api/presets":                           s.listPresets,
@@ -93,10 +103,13 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case r.Context().Err() != nil:
 		return // the browser went away
-	case errors.As(err, &bad), errors.As(err, &worse):
+	case errors.As(err, &bad), errors.As(err, &worse), errors.As(err, new(folderError)):
 		code = http.StatusBadRequest
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoStamp), errors.Is(err, store.ErrNoPreset):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoStamp), errors.Is(err, store.ErrNoPreset),
+		errors.Is(err, store.ErrNoSim), errors.Is(err, store.ErrNoBackup):
 		code = http.StatusNotFound
+	case errors.As(err, new(opensim.Error)), errors.Is(err, opensim.ErrNoMethod):
+		code = http.StatusBadGateway
 	case errors.Is(err, store.ErrConflict):
 		code = http.StatusConflict
 	case errors.As(err, &large):

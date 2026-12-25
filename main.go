@@ -25,7 +25,7 @@ import (
 )
 
 // version is raised with each release.
-const version = "0.15.0"
+const version = "0.16.0"
 
 func main() {
 	log.SetFlags(0)
@@ -37,6 +37,7 @@ func main() {
 func run() error {
 	addr := flag.String("addr", envOr("TERRAIN_ADDR", "127.0.0.1:8347"), "address to listen on (TERRAIN_ADDR)")
 	data := flag.String("data", envOr("TERRAIN_DATA", defaultData()), "folder to keep maps in (TERRAIN_DATA)")
+	share := flag.String("share", os.Getenv("TERRAIN_SHARE"), "folder that simulators can reach too, to exchange terrain (TERRAIN_SHARE; share in the data folder by default)")
 	show := flag.Bool("version", false, "say which version this is")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: opensim-terrain [-addr host:port] [-data folder]\n\n"+
@@ -54,6 +55,11 @@ func run() error {
 	maps, err := store.Open(*data)
 	if err != nil {
 		return err
+	}
+	if *share != "" {
+		if err := maps.SetShare(*share); err != nil {
+			return err
+		}
 	}
 	handler, err := server.New(web.Files, maps, password, about())
 	if err != nil {

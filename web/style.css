@@ -132,6 +132,32 @@ main:has(#walking:not([hidden])) #borders { display: none; }
 #board-ground figure button { position: absolute; right: 4px; bottom: 4px; padding: 0; width: 22px; height: 22px; min-height: 0; line-height: 1; }
 #board-ground .plus { position: absolute; padding: 0; border-style: dashed; font-size: 20px; color: var(--quiet); }
 #blend { width: 64px; }
+#region-list, #backup-list, #sim-regions, #sim-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+#region-list { max-height: 260px; overflow-y: auto; }
+#region-list li + .hint { margin-top: 6px; }
+#region-list label { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); cursor: pointer; }
+#region-list label:has(:checked) { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+#region-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#region-list small, #backup-list small { color: var(--quiet); }
+#backup-list { margin-top: 8px; gap: 10px; font-size: 13px; }
+#backup-list small { display: block; overflow-wrap: anywhere; }
+#backup-list .pair { margin-top: 4px; }
+#backup-list button { padding: 3px 8px; font-size: 13px; }
+#sims { width: min(760px, 94vw); height: fit-content; max-height: 94dvh; }
+#sims:not([open]) { display: none; }
+#sim { padding: 14px 18px; overflow-y: auto; display: grid; gap: 12px; }
+#sim .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+#sim fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+#sim .group:not([hidden]) { display: grid; gap: 4px; margin-left: 22px; }
+#sim code { white-space: pre-wrap; }
+#sim input:user-invalid { border-color: var(--bad); }
+#sim-regions { max-height: 230px; overflow-y: auto; }
+#sim-regions li { display: flex; gap: 6px; }
+#sim-regions input { flex: 1; min-width: 0; }
+#sim-results li { font-size: 13px; padding: 6px 9px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; }
+#sim-results .warn { border-left-color: var(--bad); }
+#sim-problem { color: var(--bad); }
+#sim-problem:empty, #sim-results:empty { display: none; }
 #seeds { width: min(760px, 94vw); height: fit-content; max-height: 94vh; }
 #seed-list { list-style: none; margin: 0; padding: 14px 18px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; overflow-y: auto; }
 #seed-list button { width: 100%; padding: 0 0 4px; }

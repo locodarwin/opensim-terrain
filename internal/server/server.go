@@ -16,6 +16,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/locodarwin/opensim-terrain/internal/store"
 	"github.com/locodarwin/opensim-terrain/internal/terrain"
@@ -28,6 +29,8 @@ type server struct {
 	store   *store.Store
 	uploads uploads
 	jobs    jobs
+	gifts   gifts
+	turns   sync.Map // of *sync.Mutex, by region
 	version Version
 	busy    chan struct{} // held by requests that work on whole maps
 }
@@ -58,6 +61,7 @@ func New(files fs.FS, st *store.Store, password string, version Version) (http.H
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
+	mux.HandleFunc("GET /give/{key}/{name}", s.gifts.give) // simulators have no password
 	// Other websites open in the same browser must not be able to change maps.
 	mux.Handle("/", http.NewCrossOriginProtection().Handler(requirePassword(password, app)))
 	return mux, nil

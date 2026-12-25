@@ -46,6 +46,8 @@ look around it in 3D, and download a file that loads straight into a region.
   Neighbouring regions can be edited side by side as one landscape, and the edge of
   a map can be matched to the region next to it.
 - Checks a map for spikes, sheer drops and heights out of range before you use it.
+- Sends maps to regions that are running and fetches their terrain, with a backup
+  before anything is replaced.
 - Takes the terrain of any region out of an `.oar` archive.
 - Turns real places into regions: open a GeoTIFF or `.hgt` elevation file, drag a
   square over the part you want and choose its scale.
@@ -83,6 +85,7 @@ ssh -L 8347:127.0.0.1:8347 <that machine>
 | --- | --- |
 | `-addr` or `TERRAIN_ADDR` | Where to listen. Only this machine can connect by default (`127.0.0.1:8347`). Use `0.0.0.0:8347` to let others in. |
 | `-data` or `TERRAIN_DATA` | The folder that maps are kept in. By default `~/.local/share/opensim-terrain`, or `%LOCALAPPDATA%\opensim-terrain` on Windows. In a container it is `/data`. |
+| `-share` or `TERRAIN_SHARE` | A folder that your simulators can reach too, to exchange terrain with running regions. By default `share` in the data folder. |
 | `TERRAIN_PASSWORD` | Ask visitors for this password. Any user name works. |
 
 A password sent over plain HTTP can be read on the way, so put the app behind an
@@ -104,11 +107,43 @@ terrain; `terrain save backup.r32` keeps the old one.
 `.ter` and `.raw` load the same way. They are less exact, and the Files tab says
 by how much. Images are for other tools: OpenSim reads them with only 256 levels.
 
+## Send maps to running regions
+
+The Regions tab can put a map in a region that is running, and fetch what is there.
+It uses OpenSim's remote admin, which is off unless `OpenSim.ini` has:
+
+```ini
+[RemoteAdmin]
+enabled = true
+access_password = "choose one"
+enabled_methods = admin_get_opensim_version|admin_get_agent_count|admin_load_heightmap|admin_save_heightmap
+```
+
+`access_ip_addresses` can limit it further, to the machine that this app is on.
+Remote admin sends its password as plain text, so keep it inside a trusted network.
+
+Terrain travels in one of two ways:
+
+- **Through a folder** that the simulator and this app can both reach. Heights
+  arrive exactly, the app reads them back to make sure, and it can fetch terrain.
+  On one machine the app's own folder will do if the simulator is allowed to write
+  there. Otherwise use a network folder and set `-share` to where this app sees it.
+- **Through a link** to this app, where there is no such folder. Heights are rounded
+  by a few millimetres. OpenSim has no way to send terrain back, so nothing can be
+  fetched, and backups stay in the simulator's own folder. The link works without
+  the app's password, for that one transfer.
+
+What was in the region is backed up first, every time, and the last 20 backups of
+each region can be put back. If a backup can't be made the region is left alone.
+
+Anyone who can use this app can change the regions you add to it, so set
+`TERRAIN_PASSWORD` first.
+
 ## Back up your maps
 
 Copy the data folder. Each map is a folder in it, with its heights as a plain
 `.r32` file. Your own stamps and presets are
-in it too. "Export project" saves one map, with its notes and snapshots, as a
+in it too, and so are your simulators with their remote admin passwords. "Export project" saves one map, with its notes and snapshots, as a
 file that another copy of the app can import.
 
 Only one copy of the app can use a data folder at a time.
@@ -127,6 +162,9 @@ unpacked OpenSim release:
 ```sh
 OPENSIM_BIN=/path/to/opensim-0.9.3.0/bin tools/regiontest/run.sh map.r32
 ```
+
+`tools/regiontest/admin.sh` does the same for sending, fetching and backups.
+`go run ./tools/fakesim` is a stand-in simulator for trying them without OpenSim.
 
 | Path | What |
 | --- | --- |

@@ -57,12 +57,8 @@ func records[T any](dir string, name func(v *T, id string)) ([]*T, error) {
 		if !ok || !validID.MatchString(id) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, f.Name()))
 		v := new(T)
-		if err == nil {
-			err = json.Unmarshal(b, v)
-		}
-		if err != nil {
+		if err := readRecord(filepath.Join(dir, f.Name()), v); err != nil {
 			log.Printf("%s: %v", filepath.Join(dir, f.Name()), err)
 			continue
 		}
@@ -70,6 +66,14 @@ func records[T any](dir string, name func(v *T, id string)) ([]*T, error) {
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+func readRecord(name string, v any) error {
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
 }
 
 func writeRecord(name string, v any) error {

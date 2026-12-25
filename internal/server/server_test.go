@@ -96,3 +96,11 @@ func TestStaticFiles(t *testing.T) {
 		t.Errorf("an unchanged file gave %d", c)
 	}
 }
+
+// withPassword sends the password along with every request.
+func withPassword(h http.Handler, password string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.SetBasicAuth("", password)
+		h.ServeHTTP(w, r)
+	})
+}

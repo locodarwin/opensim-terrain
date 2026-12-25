@@ -17,6 +17,7 @@ import { MiniMap } from './minimap.js';
 import { Measurer } from './measure.js';
 import { Look } from './look.js';
 import { Regions } from './regions.js';
+import { Grid } from './grid.js';
 import { Checks } from './checks.js';
 import { help } from './help.js';
 import { Walk } from './walk.js';
@@ -45,7 +46,7 @@ let minimap;
 let measurer;
 let look;
 let walk;
-let regions;
+let regions, grid;
 let checks;
 
 const sizes = [];
@@ -229,6 +230,7 @@ function know(next) {
   layers.setMap(map);
   look.setMap(map);
   regions.show();
+  grid.list();
   showButtons();
   showExport();
   if (changed) showLoss();
@@ -255,6 +257,7 @@ function start(params) {
   look.setMap(null);
   regions.forget();
   regions.show();
+  grid.list();
   checks.show();
   $('saved').className = '';
   $('saved').textContent = 'Not saved yet';
@@ -797,7 +800,10 @@ function choose(tab) {
   if (tab.id === 'tab-files') showLoss();
   if (!view) return;
   if (tab.id === 'tab-files') checks.show();
-  if (tab.id === 'tab-regions') regions.show();
+  if (tab.id === 'tab-regions') {
+    regions.show();
+    grid.load().catch(failed);
+  }
   measurer.use(false);
   const chosen = { 'tab-sculpt': sculptor, 'tab-select': selector, 'tab-draw': drawer }[tab.id];
   generator.setSliding(false);
@@ -1018,17 +1024,25 @@ if (view) {
     },
   });
   checks = new Checks({ view, map: () => map, failed });
+  const readyToGo = async () => {
+    if (draft && map) throw new Error('Use or cancel the new terrain first.');
+    await ensureSaved();
+    await saver.idle();
+  };
+  grid = new Grid({
+    failed, open, map: () => map, say: status, ready: readyToGo, saved: () => saver.idle(),
+    work: (words, job) => {
+      const over = beginSlow(words);
+      return job().finally(over);
+    },
+  });
   regions = new Regions({
     view, failed, save, know, open,
     map: () => map,
     rev: (id) => revs.get(id),
     size: () => map?.size ?? draft?.size ?? view.size,
     say: status,
-    ready: async () => {
-      if (draft && map) throw new Error('Use or cancel the new terrain first.');
-      await ensureSaved();
-      await saver.idle();
-    },
+    ready: readyToGo,
     run: (job) => {
       const over = beginSlow('Working…');
       return saver.run(job).finally(over);
