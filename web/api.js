@@ -1,0 +1,80 @@
+// Talks to the server.
+
+export class ServerError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function send(method, path, body, options = {}) {
+  const init = { method, ...options };
+  if (body instanceof Blob || ArrayBuffer.isView(body)) init.body = body;
+  else if (body !== undefined) init.body = JSON.stringify(body);
+  let res;
+  try {
+    res = await fetch(path, init);
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    throw new ServerError(0, 'The server is not answering.');
+  }
+  if (!res.ok) {
+    const text = (await res.text()).trim();
+    throw new ServerError(res.status, text ? text[0].toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? '' : '.') : `The server answered ${res.status}.`);
+  }
+  return res;
+}
+
+const json = async (...a) => (await send(...a)).json();
+const query = (o) => new URLSearchParams(o).toString();
+const at = (id) => `api/maps/${id}`;
+
+export const listMaps = () => json('GET', 'api/maps');
+export const getMap = (id) => json('GET', at(id));
+export const createMap = (name, water, source) => json('POST', 'api/maps', { name, water, source });
+export const setDetails = (id, details) => json('PATCH', at(id), details);
+export const trashMap = (id) => json('DELETE', at(id));
+export const restoreMap = (id) => json('POST', `${at(id)}/restore`);
+export const deleteMap = (id) => send('DELETE', `${at(id)}?forever`);
+export const duplicateMap = (id) => json('POST', `${at(id)}/duplicate`);
+export const replaceMap = (id, rev, source) => json('POST', `${at(id)}/replace`, { rev, source });
+export const addSnapshot = (id, name) => json('POST', `${at(id)}/snapshots`, { name });
+export const deleteSnapshot = (id, snapshot) => json('DELETE', `${at(id)}/snapshots/${snapshot}`);
+export const loss = (id, format) => json('GET', `${at(id)}/loss?${query({ format })}`);
+export const upload = (file) => json('POST', `api/uploads?${query({ name: file.name })}`, file);
+export const readUpload = (id, kind, width) => json('POST', `api/uploads/${id}`, { kind, width });
+export const dropUpload = (id) => send('DELETE', `api/uploads/${id}`).catch(() => {});
+
+export const thumbURL = (m) => `${at(m.id)}/thumb.png?${query({ rev: m.rev, water: m.water })}`;
+export const downloadURL = (id, format, name) => `${at(id)}/download?${query({ format, name })}`;
+export const projectURL = (id) => `${at(id)}/project`;
+
+// Heights come as .r32, which is little-endian, as is every platform a current
+// browser runs on.
+export async function heights(id) {
+  const res = await send('GET', `${at(id)}/heights`);
+  return { rev: Number(res.headers.get('X-Rev')), heights: new Float32Array(await res.arrayBuffer()) };
+}
+
+export async function preview(source, step, map, signal) {
+  const res = await send('POST', 'api/preview', { source, step, map }, { signal });
+  return { limited: Number(res.headers.get('X-Limited')), heights: new Float32Array(await res.arrayBuffer()) };
+}
+
+// A patch is a count, tile numbers, then each tile's heights.
+export const TILE = 64;
+
+export function editMap(id, rev, label, tiles, data) {
+  const head = new Uint32Array([tiles.length, ...tiles]);
+  return json('POST', `${at(id)}/edit?${query({ rev, label })}`, new Blob([head, data]));
+}
+
+export async function undo(id, rev, redo) {
+  const res = await send('POST', `${at(id)}/undo?${query(redo ? { rev, redo: '' } : { rev })}`);
+  const all = await res.arrayBuffer();
+  const n = new DataView(all).getUint32(0, true);
+  const map = JSON.parse(new TextDecoder().decode(new Uint8Array(all, 4, n)));
+  const patch = all.slice(4 + n);
+  const count = new Uint32Array(patch, 0, 1)[0];
+  return { map, tiles: new Uint32Array(patch, 4, count), data: new Float32Array(patch, 4 + 4 * count) };
+}

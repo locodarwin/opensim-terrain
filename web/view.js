@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { TILE, RANGE, chooseTiles } from './tiles.js';
+import { TILE as SAVED } from './api.js';
 
 const MAX_TILES = 4096;
 
@@ -67,8 +68,8 @@ const fragmentShader = /* glsl */`
     c = mix(vec3(0.74, 0.67, 0.48), c, smoothstep(1.0, 3.5, above + vary * 2.0));
     c *= mix(1.0, 0.45, smoothstep(0.0, -25.0, above));
 
-    float sun = max(dot(n, normalize(vec3(-0.55, 0.45, 0.62))), 0.0);
-    vec3 light = vec3(1.0, 0.95, 0.86) * sun * 0.78 + mix(vec3(0.20, 0.19, 0.18), vec3(0.27, 0.31, 0.36), n.z);
+    float sun = max(dot(n, normalize(vec3(-0.62, -0.32, 0.72))), 0.0);
+    vec3 light = vec3(1.0, 0.95, 0.86) * sun * 0.78 + mix(vec3(0.27, 0.26, 0.26), vec3(0.30, 0.34, 0.39), n.z);
     color = linearToOutputTexel(vec4(c * c * light * light, 1.0));
   }`;
 
@@ -125,9 +126,11 @@ export class TerrainView {
     this.resize();
   }
 
-  // heights is a square map, south row first, with one height every texel metres.
-  setMap(heights, size, texel, low, high) {
-    const side = size / texel;
+  // heights is a square map, south row first. A preview has fewer heights than
+  // the map has metres.
+  setMap(heights, size) {
+    const side = Math.round(Math.sqrt(heights.length));
+    const texel = size / side;
     const old = this.uniforms.heights.value;
     if (old && old.image.width === side) {
       old.image.data = heights;
@@ -141,8 +144,7 @@ export class TerrainView {
     }
     this.heights = heights;
     this.texel = texel;
-    this.low = low;
-    this.high = high;
+    this.measure();
     this.setWater(this.uniforms.water.value);
     this.uniforms.size.value = size;
     this.uniforms.texel.value = texel;
@@ -156,6 +158,59 @@ export class TerrainView {
       this.resetCamera();
     }
     this.redraw();
+  }
+
+  measure() {
+    let low = Infinity, high = -Infinity;
+    for (const h of this.heights) { if (h < low) low = h; if (h > high) high = h; }
+    this.low = low;
+    this.high = high;
+  }
+
+  // Puts a patch's tiles into the map.
+  applyTiles(tiles, data) {
+    const across = this.size / SAVED;
+    let west = Infinity, south = Infinity, east = 0, north = 0;
+    tiles.forEach((tile, i) => {
+      const x = (tile % across) * SAVED, y = Math.floor(tile / across) * SAVED;
+      for (let row = 0; row < SAVED; row++) {
+        const from = (i * SAVED + row) * SAVED;
+        this.heights.set(data.subarray(from, from + SAVED), (y + row) * this.size + x);
+      }
+      west = Math.min(west, x); south = Math.min(south, y);
+      east = Math.max(east, x + SAVED); north = Math.max(north, y + SAVED);
+    });
+    if (!tiles.length) return;
+    this.measure();
+    this.setWater(this.uniforms.water.value);
+    this.changed(west, south, east - west, north - south);
+  }
+
+  // Sends part of the heights to the graphics card after they were altered.
+  changed(x, y, w, h) {
+    const texture = this.renderer.properties.get(this.uniforms.heights.value).__webglTexture;
+    if (texture) {
+      const gl = this.renderer.getContext();
+      this.renderer.state.bindTexture(gl.TEXTURE_2D, texture);
+      // Three.js sets these three for each of its own uploads, but not the ones after.
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, this.size);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl.FLOAT, this.heights);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    }
+    this.redraw();
+  }
+
+  // A picture of the view as it is on screen.
+  picture() {
+    this.draw(); // the browser clears the canvas after showing it
+    return new Promise((done) => this.renderer.domElement.toBlob(done, 'image/png'));
   }
 
   setWater(level) {

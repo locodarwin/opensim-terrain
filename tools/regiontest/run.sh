@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Loads .r32 files into real OpenSim regions and checks that OpenSim read them
+# Loads terrain files into real OpenSim regions and checks that OpenSim read them
 # correctly: heights at lopsided points must match, and saving the region must
 # give back an identical file.
 #
-#   tools/regiontest/run.sh map.r32 [more.r32 ...]
+#   tools/regiontest/run.sh map.r32 [map.ter map.raw ...]
+#
+# A .ter or .raw file is compared with the .r32 file of the same name beside it,
+# allowing for the precision its format loses.
 #
 # Each map gets its own throwaway standalone OpenSim in a container with no
 # network. OPENSIM_BIN is the bin folder of an unmodified OpenSim release and is
@@ -24,13 +27,14 @@ height() { # file size east north
 }
 
 check() {
-  local map=$1 run=$work/$2 bytes size log a b
+  local file=$1 map=${1%.*}.r32 ext=${1##*.} run=$work/$2 bytes size log a b near
+  case $ext in r32) near=0.001 ;; ter) near=0.01 ;; raw) near=0.6 ;; *) echo "FAIL $file: unknown kind"; return 1 ;; esac
   bytes=$(stat -c %s "$map")
   size=$(awk -v n="$bytes" 'BEGIN { printf "%d", sqrt(n / 4) + 0.5 }')
   [ $((size * size * 4)) = "$bytes" ] || { echo "FAIL $map: not a square .r32 file"; return 1; }
   mkdir -p "$run/maps" "$run/cfg"
   cp -r "$OPENSIM_BIN" "$run/bin"
-  cp "$map" "$run/maps/in.r32"
+  cp "$file" "$run/maps/in.$ext"
   chmod -R u+rwX "$run"
   cat > "$run/bin/Regions/Regions.ini" <<INI
 [Test]
@@ -68,7 +72,7 @@ INI
   }
   {
     if await 'INITIALIZATION COMPLETE FOR Test' 60; then
-      printf '%s\n' 'change region Test' 'terrain load /maps/in.r32' "terrain show $a" "terrain show $b" \
+      printf '%s\n' 'change region Test' "terrain load /maps/in.$ext" "terrain show $a" "terrain show $b" \
         'terrain save /maps/out.r32' 'terrain show 0,0'
       await 'Terrain height at <0, 0>' 60 || true
     fi
@@ -85,12 +89,18 @@ INI
     east=${point%,*} north=${point#*,}
     want=$(height "$map" "$size" "$east" "$north")
     got=$(sed -n "s/.*Terrain height at <$east, $north> is //p" "$log" | tr -d '\r')
-    awk -v a="$want" -v b="${got:-nan}" 'BEGIN { d = a - b; exit !(b != "nan" && d < 0.001 && d > -0.001) }' ||
-      { echo "  $map: $east east, $north north should be $want, OpenSim says ${got:-nothing}"; ok=0; }
+    awk -v a="$want" -v b="${got:-nan}" -v near=$near 'BEGIN { d = a - b; exit !(b != "nan" && d < near && d > -near) }' ||
+      { echo "  $file: $east east, $north north should be $want, OpenSim says ${got:-nothing}"; ok=0; }
   done
-  cmp -s "$map" "$run/maps/out.r32" || { echo "  $map: saved heights differ"; ok=0; }
-  if [ $ok = 1 ]; then echo "PASS $map ($size x $size)"; return 0; fi
-  echo "FAIL $map"; grep -iE 'unable|fatal|error' "$log" | tail -5 | cut -c1-300
+  if [ "$ext" = r32 ]; then
+    cmp -s "$map" "$run/maps/out.r32" || { echo "  $file: saved heights differ"; ok=0; }
+  else
+    paste <(od -An -v -w4 -tf4 "$map") <(od -An -v -w4 -tf4 "$run/maps/out.r32") |
+      awk -v near=$near 'NF != 2 || $1 - $2 > near || $2 - $1 > near { exit 1 }' ||
+      { echo "  $file: saved heights differ by more than $near m"; ok=0; }
+  fi
+  if [ $ok = 1 ]; then echo "PASS $file ($size x $size)"; return 0; fi
+  echo "FAIL $file"; grep -iE 'unable|fatal|error' "$log" | tail -5 | cut -c1-300
   return 1
 }
 
@@ -100,6 +110,6 @@ for map in "$@"; do
   check "$map" $n &
   pids+=($!)
 done
-[ $n -gt 0 ] || { sed -n '2,11p' "$0"; exit 2; }
+[ $n -gt 0 ] || { sed -n '2,14p' "$0"; exit 2; }
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 exit $failed

@@ -1,11 +1,16 @@
 # opensim-terrain
 
-A self-hosted web app for making OpenSim terrain. Generate a map, look around it
-in 3D, and download a file that loads straight into a region.
+A self-hosted web app for making OpenSim terrain. Generate a map or import one,
+look around it in 3D, and download a file that loads straight into a region.
 
-It makes hills, mountains, islands and flat ground at every region size OpenSim
-supports: 256 to 4096 m, in steps of 256. Uploading, saving and editing maps come
-next; see [PLAN.md](PLAN.md).
+- Hills, mountains, islands and flat ground at every region size OpenSim
+  supports: 256 to 4096 m, in steps of 256.
+- A library of saved maps with notes, tags, snapshots, undo and a 30-day trash.
+- Imports `.r32`, `.raw`, `.r16`, `.ter`, `.png`, `.jpg` and `.tif`, including
+  32-bit elevation files, and fits them to a region.
+- Exports `.r32`, `.ter`, `.raw`, 16-bit `.png` and 32-bit `.tif`.
+
+[PLAN.md](PLAN.md) says what comes next.
 
 ## Run it
 
@@ -20,7 +25,7 @@ Or in a container, with Docker or Podman:
 
 ```sh
 docker build -t opensim-terrain .
-docker run --rm -p 127.0.0.1:8347:8347 opensim-terrain
+docker run --rm -p 127.0.0.1:8347:8347 -v terrain-maps:/data opensim-terrain
 ```
 
 Then open http://127.0.0.1:8347/ in a current desktop browser.
@@ -35,6 +40,7 @@ ssh -L 8347:127.0.0.1:8347 <that machine>
 | Setting | Meaning |
 | --- | --- |
 | `-addr` or `TERRAIN_ADDR` | Where to listen. Only this machine can connect by default (`127.0.0.1:8347`). Use `0.0.0.0:8347` to let others in. |
+| `-data` or `TERRAIN_DATA` | The folder that maps are kept in. By default `~/.local/share/opensim-terrain`, or `%LOCALAPPDATA%\opensim-terrain` on Windows. In a container it is `/data`. |
 | `TERRAIN_PASSWORD` | Ask visitors for this password. Any user name works. |
 
 A password sent over plain HTTP can be read on the way, so put the app behind an
@@ -53,8 +59,16 @@ terrain load /path/to/mountains-1024-42.r32
 The file has to be the same size as the region. Loading replaces the region's
 terrain; `terrain save backup.r32` keeps the old one.
 
-The settings, including the seed, are in the page's address. Bookmark it to get
-the same map again from the same version of the app.
+`.ter` and `.raw` load the same way. They are less exact, and the Files tab says
+by how much. Images are for other tools: OpenSim reads them with only 256 levels.
+
+## Back up your maps
+
+Copy the data folder. Each map is a folder in it, with its heights as a plain
+`.r32` file. "Export project" saves one map, with its notes and snapshots, as a
+file that another copy of the app can import.
+
+Only one copy of the app can use a data folder at a time.
 
 ## Develop
 
@@ -63,7 +77,7 @@ go test ./...
 node --test web/test/tiles.test.mjs    # optional, needs Node
 ```
 
-`tools/regiontest/run.sh` loads `.r32` files into real, throwaway OpenSim regions
+`tools/regiontest/run.sh` loads `.r32`, `.ter` and `.raw` files into real, throwaway OpenSim regions
 and checks that OpenSim read them correctly. It needs Podman or Docker and an
 unpacked OpenSim release:
 
@@ -73,7 +87,9 @@ OPENSIM_BIN=/path/to/opensim-0.9.3.0/bin tools/regiontest/run.sh map.r32
 
 | Path | What |
 | --- | --- |
-| `internal/terrain` | Heightmaps, noise, generators and file formats |
+| `internal/terrain` | Heightmaps, noise and generators |
+| `internal/format` | Reading, writing and fitting other programs' files |
+| `internal/store` | Saved maps and their undo history |
 | `internal/server` | The web server |
 | `web` | The browser app, embedded in the program |
 | `web/vendor` | Three.js |

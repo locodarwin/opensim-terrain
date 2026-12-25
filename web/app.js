@@ -1,153 +1,529 @@
+// Ties the page together: which map is open, what is proposed, and saving.
+
+import * as api from './api.js';
 import { TerrainView } from './view.js';
+import { Library, make, ago } from './library.js';
+import { Saver } from './saver.js';
+import { Generator } from './generator.js';
+import { Importer } from './importer.js';
 
 const $ = (id) => document.getElementById(id);
-const form = $('settings');
-const field = form.elements;
 
-const heights = { flat: [0, 25], hills: [12, 45], mountains: [8, 190], island: [2, 70] };
-const PREVIEW_SIDE = 512; // heights along a side while a setting is being dragged
+let map = null; // the open map as the server describes it; null until it is saved
+let kept = null; // the open map's heights
+// Terrain that is on screen but not in the open map: { source, size, name, ready }.
+let draft = null;
+let request = null;
+let view;
 
-for (let s = 256; s <= 4096; s += 256) field.size.add(new Option(`${s} × ${s} m`, s));
+const sizes = [];
+for (let s = 256; s <= 4096; s += 256) sizes.push(new Option(`${s} × ${s} m`, s));
 
-const randomSeed = () => Math.floor(Math.random() * 1e6);
-const feature = () => Math.round(2 ** field.feature.value);
-const setFeature = (m) => { field.feature.value = Math.log2(m); };
-
-function setHeights() {
-  [field.min.value, field.max.value] = heights[field.kind.value];
-}
-
-function showStatus(text, bad = false) {
+function status(text, bad = false) {
   $('status').textContent = text;
   $('status').classList.toggle('bad', bad);
 }
 
-// Everything needed to make the same map again. It is also kept in the
-// address, so a reload or a bookmark brings the map back.
-function query() {
-  const kind = field.kind.value;
-  return new URLSearchParams({
-    kind, size: field.size.value, seed: field.seed.value,
-    min: kind === 'flat' ? field.max.value : field.min.value, max: field.max.value,
-    feature: feature(), roughness: field.roughness.value,
+function failed(err) {
+  if (err.name === 'AbortError') return;
+  status(err.message, true);
+}
+
+const saver = new Saver((state, message) => {
+  $('saved').className = state;
+  $('saved').textContent = message ?? (state === 'saving' ? 'Saving…' : 'Saved');
+  showButtons();
+});
+
+// ---- What is on screen
+
+function describe(size, extra = '') {
+  status(`${size} × ${size} m, heights ${view.low.toFixed(1)} to ${view.high.toFixed(1)} m${extra}`);
+}
+
+// Shows terrain that isn't part of the open map yet. Step 1 is the real thing;
+// a higher step is a rough version to go on with.
+async function propose(source, size, name, step = 1) {
+  request?.abort();
+  const mine = request = new AbortController();
+  if (source.generate) importer.close();
+  else generator.stop();
+  draft = { source, size, name, ready: false };
+  if (!map) history.replaceState(null, '', source.generate ? `#${new URLSearchParams(source.generate)}` : '#');
+  showDraft();
+  if (!step || step === 1) status('Working…');
+  try {
+    if (size > view.maxTexture) throw new Error(`This browser can only draw maps up to ${view.maxTexture} m.`);
+    const { heights, limited } = await api.preview(source, step, undefined, mine.signal);
+    if (mine.signal.aborted) return;
+    view.setMap(heights, size);
+    if (step > 1) return;
+    draft.ready = true;
+    draft.heights = heights;
+    showDraft();
+    describe(size, limited ? `. ${limited.toLocaleString()} heights were limited to what OpenSim allows, −100 to 4000 m` : '');
+  } catch (err) {
+    if (mine.signal.aborted) return;
+    failed(err);
+  }
+}
+
+// A setting that can't be used leaves the last terrain on screen but takes
+// away the choice to use it.
+function refused(err) {
+  request?.abort();
+  if (draft) draft.ready = false;
+  showDraft();
+  failed(err);
+}
+
+function showDraft() {
+  $('proposal').hidden = !draft;
+  if (draft) {
+    const fits = !map || draft.size === map.size;
+    $('proposal-text').textContent = !map ? 'Not saved yet'
+      : fits ? 'New terrain, not used yet' : `${draft.size} m doesn't fit this ${map.size} m map`;
+    $('use').textContent = map ? 'Use this terrain' : 'Save';
+    $('use').hidden = !fits;
+    $('save-new').hidden = $('cancel').hidden = !map;
+    $('use').disabled = $('save-new').disabled = !draft.ready;
+  }
+  showButtons();
+}
+
+function showButtons() {
+  const still = Boolean(map) && !draft && !saver.stuck;
+  $('undo').disabled = !still || !map.undo;
+  $('redo').disabled = !still || !map.redo;
+  $('undo').title = map?.undo ? `Undo ${map.undo} (Ctrl+Z)` : 'Nothing to undo';
+  $('redo').title = map?.redo ? `Redo ${map.redo} (Ctrl+Shift+Z)` : 'Nothing to redo';
+  $('download').disabled = $('save-project').disabled = draft ? Boolean(map) || !draft.ready : !map;
+  $('snap-button').disabled = Boolean(draft && map);
+  $('waiting').hidden = !(draft && map);
+}
+
+// Takes in what the server says about the open map. Fields being typed in are
+// left alone.
+function know(next) {
+  if (map && next.id === map.id && next.rev < map.rev) next = { ...next, rev: map.rev, undo: map.undo, redo: map.redo };
+  const changed = !map || map.id !== next.id || map.rev !== next.rev;
+  map = next;
+  const fill = (id, value) => { if (document.activeElement !== $(id) && !unsent.has(id)) $(id).value = value; };
+  fill('name', map.name);
+  fill('notes', map.notes);
+  fill('tags', map.tags.join(', '));
+  document.title = `${map.name} - OpenSim Terrain`;
+  $('snapshots').replaceChildren(...map.snapshots.map(snapshotRow));
+  showButtons();
+  showExport();
+  if (changed) showLoss();
+}
+
+function setWater(level) {
+  $('water').max = Math.max(100, level);
+  $('water').value = level;
+  $('water-out').value = `${level} m`;
+  view.setWater(level);
+}
+
+// Starts afresh, with settings if they are known.
+function start(params) {
+  leave();
+  map = kept = null;
+  for (const id of ['name', 'notes', 'tags', 'file-name']) $(id).value = '';
+  $('snapshots').replaceChildren();
+  $('saved').className = '';
+  $('saved').textContent = 'Not saved yet';
+  document.title = 'OpenSim Terrain';
+  setWater(20);
+  generator.fill(params ?? { ...generator.params, seed: undefined });
+  generator.changed();
+}
+
+// Puts the open map away: nothing half-done may land on the next one.
+function leave() {
+  sendDetails();
+  request?.abort();
+  generator.stop();
+  importer.close();
+  saver.reset();
+  draft = null;
+}
+
+let opening = 0;
+async function open(id) {
+  const turn = ++opening;
+  leave();
+  await saver.idle();
+  $('saved').className = '';
+  $('saved').textContent = 'Opening…';
+  try {
+    const next = await api.getMap(id);
+    if (next.size > view.maxTexture) throw new Error(`This browser can only draw maps up to ${view.maxTexture} m.`);
+    const { rev, heights } = await api.heights(id);
+    if (turn !== opening) return;
+    map = null;
+    show({ ...next, rev }, heights);
+  } catch (err) {
+    if (turn !== opening) return;
+    if (!map) start();
+    showDraft();
+    failed(err);
+  }
+}
+
+function show(next, heights) {
+  opening++;
+  draft = null;
+  kept = heights;
+  view.setMap(kept, next.size);
+  history.replaceState(null, '', `#map=${next.id}`);
+  $('file-name').value = '';
+  know(next);
+  setWater(next.water);
+  generator.fill(next.generated ?? { size: next.size });
+  $('saved').className = 'saved';
+  $('saved').textContent = `Saved ${ago(next.updated)}`;
+  showDraft();
+  describe(next.size);
+}
+
+// ---- Saving
+
+// Saves what is on screen as a new map. Before that a map exists only in this
+// page.
+let creating = null;
+function saveNew(name) {
+  creating ??= (async () => {
+    const mine = draft;
+    if (!mine?.ready) throw new Error('This terrain isn\'t ready yet.');
+    const level = Number($('water').value);
+    const notes = map ? '' : $('notes').value, tags = map ? '' : $('tags').value;
+    let next = await saver.run(() => api.createMap(name || mine.name, level, mine.source));
+    if (notes || tags) next = await saver.run(() => api.setDetails(next.id, { notes, tags: tags.split(',') }));
+    importer.close();
+    unsent.clear();
+    map = null;
+    $('name').value = '';
+    show(next, mine.heights);
+  })().finally(() => { creating = null; });
+  return creating;
+}
+
+async function ensureSaved() {
+  if (!map) await saveNew($('name').value.trim());
+}
+
+async function use() {
+  if (!map) return ensureSaved();
+  const mine = draft, id = map.id;
+  const next = await saver.run(() => api.replaceMap(id, map.rev, mine.source));
+  if (map?.id !== id) return;
+  importer.close();
+  request?.abort();
+  draft = null;
+  kept = mine.heights;
+  view.setMap(kept, next.size);
+  know(next);
+  showDraft();
+  describe(next.size);
+}
+
+function cancel() {
+  request?.abort();
+  generator.stop();
+  importer.close();
+  draft = null;
+  view.setMap(kept, map.size);
+  generator.fill(map.generated ?? { size: map.size });
+  showDraft();
+  describe(map.size);
+}
+
+let undoing = false;
+async function undo(redo) {
+  if (!map || draft || undoing || !(saver.busy || (redo ? map.redo : map.undo))) return;
+  undoing = true;
+  const id = map.id;
+  try {
+    const step = await saver.run(async () => {
+      if (!(redo ? map.redo : map.undo)) return null;
+      return api.undo(id, map.rev, redo);
+    });
+    if (!step || map?.id !== id) return;
+    view.applyTiles(step.tiles, step.data);
+    know(step.map);
+    describe(map.size);
+  } catch (err) {
+    failed(err);
+  } finally {
+    undoing = false;
+  }
+}
+
+// Name, notes, tags and water save themselves shortly after they change.
+const unsent = new Set();
+let detailTimer;
+function detail(id) {
+  if (!map) return;
+  unsent.add(id);
+  clearTimeout(detailTimer);
+  detailTimer = setTimeout(sendDetails, 600);
+}
+
+function sendDetails() {
+  clearTimeout(detailTimer);
+  if (!map || !unsent.size) return;
+  const { id } = map;
+  const d = {};
+  if (unsent.has('name') && $('name').value.trim()) d.name = $('name').value;
+  if (unsent.has('notes')) d.notes = $('notes').value;
+  if (unsent.has('tags')) d.tags = $('tags').value.split(',');
+  if (unsent.has('water')) d.water = Number($('water').value);
+  unsent.clear();
+  saver.run(() => api.setDetails(id, d)).then((next) => { if (map?.id === id) know(next); }, () => {});
+}
+
+for (const id of ['name', 'notes', 'tags']) {
+  $(id).addEventListener('input', () => detail(id));
+  $(id).addEventListener('change', () => {
+    sendDetails();
+    if (map && id === 'name' && !$('name').value.trim()) $('name').value = map.name;
+  });
+}
+$('water').addEventListener('input', () => { setWater(Number($('water').value)); detail('water'); });
+addEventListener('visibilitychange', () => { if (document.hidden) sendDetails(); });
+addEventListener('beforeunload', (e) => {
+  sendDetails();
+  if (saver.busy) e.preventDefault(); // the browser asks before leaving
+});
+
+// ---- Snapshots
+
+function snapshotRow(s) {
+  const act = (text, job) => {
+    const b = make('button', { type: 'button', textContent: text });
+    b.setAttribute('aria-label', `${text}: ${s.name}`);
+    b.addEventListener('click', () => job().catch(failed));
+    return b;
+  };
+  const id = map.id;
+  return make('li', {},
+    make('span', {}, s.name, make('small', { textContent: ago(s.created) })),
+    act('Restore', async () => {
+      if (draft) cancel();
+      const next = await saver.run(() => api.replaceMap(id, map.rev, { snapshot: s.id }));
+      const { heights } = await api.heights(id);
+      if (map?.id !== id) return;
+      kept = heights;
+      view.setMap(kept, next.size);
+      know(next);
+      describe(next.size);
+    }),
+    act('Delete', async () => {
+      if (!confirm(`Delete the snapshot "${s.name}"? This can't be undone.`)) return;
+      const next = await saver.run(() => api.deleteSnapshot(id, s.id));
+      if (map?.id === id) know(next);
+    }));
+}
+
+$('snapshot').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = e.target.elements.name;
+  try {
+    await ensureSaved();
+    const { id } = map;
+    const next = await saver.run(() => api.addSnapshot(id, input.value));
+    input.value = '';
+    if (map?.id === id) know(next);
+  } catch (err) {
+    failed(err);
+  }
+});
+
+// ---- Export
+
+const exportForm = $('export').elements;
+// The server cleans names the same way: OpenSim's console splits commands at spaces.
+const cleanFileName = (s) => s.trim().replace(/ /g, '-').replace(/[^A-Za-z0-9._-]/g, '').replace(/^[.-]+/, '').slice(0, 80) || 'terrain';
+const about = {
+  raw: 'Holds heights from 0 to 508 m in uneven steps.',
+  png: 'Black and white stand for the lowest and highest points. The file name records them.',
+  tiff: 'Heights in metres. OpenSim 0.9.3 can\'t load this kind of TIFF.',
+};
+let suffix = '';
+
+function showExport() {
+  const name = $('file-name').value.trim() || $('name').value.trim() || draft?.name || 'terrain';
+  const ext = { tiff: 'tif' }[exportForm.format.value] ?? exportForm.format.value;
+  $('file-name').placeholder = cleanFileName($('name').value.trim() || draft?.name || 'terrain');
+  $('command').textContent = `terrain load ${cleanFileName(name)}${suffix}.${ext}`;
+  $('load').hidden = !['r32', 'ter', 'raw'].includes(exportForm.format.value);
+  const size = draft && !map ? draft.size : map?.size;
+  $('ini').textContent = `SizeX = ${size}\nSizeY = ${size}`;
+}
+
+// Says what the chosen format would change, measured on this map.
+let lossTurn = 0;
+async function showLoss() {
+  const turn = ++lossTurn;
+  const format = exportForm.format.value;
+  suffix = '';
+  const say = (text, bad) => {
+    $('loss').textContent = text ?? '';
+    $('loss').hidden = !text;
+    $('loss').classList.toggle('bad', Boolean(bad));
+    showExport();
+  };
+  say(about[format]);
+  if (!map || $('files').hidden || !['raw', 'png', 'ter'].includes(format)) return;
+  try {
+    const l = await api.loss(map.id, format);
+    if (turn !== lossTurn) return;
+    suffix = l.suffix;
+    const most = l.most < 0.01 ? 'less than 1 cm' : l.most < 1 ? `up to ${Math.ceil(l.most * 100)} cm` : `up to ${l.most.toFixed(1)} m`;
+    const text = [about[format], `Heights on this map change by ${most}.`];
+    if (l.changed) text.push(`${l.changed.toLocaleString()} of them change by more than 10 cm. Use .r32 to keep them exact.`);
+    say(text.filter(Boolean).join(' '), l.most > 1);
+  } catch (err) {
+    if (turn === lossTurn) failed(err);
+  }
+}
+
+function save(href, name) {
+  const a = make('a', { href, download: name ?? '' });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+$('export').addEventListener('input', ({ target }) => { if (target === exportForm.format) showLoss(); else showExport(); });
+$('export').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await ensureSaved();
+    await saver.idle();
+    save(api.downloadURL(map.id, exportForm.format.value, cleanFileName($('file-name').value.trim() || map.name)));
+  } catch (err) {
+    failed(err);
+  }
+});
+$('save-project').addEventListener('click', async () => {
+  try {
+    await ensureSaved();
+    await saver.idle();
+    save(api.projectURL(map.id));
+  } catch (err) {
+    failed(err);
+  }
+});
+$('save-picture').addEventListener('click', async () => {
+  const url = URL.createObjectURL(await view.picture());
+  save(url, `${cleanFileName(map?.name ?? draft?.name ?? '')}-view.png`);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+});
+for (const b of document.querySelectorAll('[data-copy]')) {
+  b.addEventListener('click', async () => {
+    const code = $(b.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+    } catch { // browsers only allow that over https
+      getSelection().selectAllChildren(code);
+      document.execCommand('copy');
+    }
+    b.textContent = 'Copied';
+    setTimeout(() => { b.textContent = 'Copy'; }, 1500);
   });
 }
 
-function restore() {
+// ---- The rest of the page
+
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function choose(tab) {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute('aria-controls')).hidden = !on;
+  }
+  if (tab.id === 'tab-files') showLoss();
+}
+for (const [i, t] of tabs.entries()) {
+  t.addEventListener('click', () => choose(t));
+  t.addEventListener('keydown', (e) => {
+    const move = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!move) return;
+    const next = tabs[(i + move + tabs.length) % tabs.length];
+    choose(next);
+    next.focus();
+  });
+}
+
+const act = (id, job) => $(id).addEventListener('click', async () => { try { await job(); } catch (err) { failed(err); } });
+act('undo', () => undo(false));
+act('redo', () => undo(true));
+act('use', use);
+act('save-new', () => saveNew(''));
+act('cancel', cancel);
+act('reset', () => view.resetCamera());
+act('open-library', async () => {
+  sendDetails();
+  await saver.idle();
+  await library.start(map?.id);
+});
+act('new-map', () => {
+  if (!map && draft && !confirm('This terrain isn\'t saved. Start again without it?')) return;
+  start();
+  choose($('tab-generate'));
+});
+
+addEventListener('keydown', (e) => {
+  if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open) return;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key === 'z') undo(e.shiftKey);
+  else if (key === 'y') undo(true);
+  else return;
+  e.preventDefault();
+});
+
+const generator = new Generator({ propose, failed: refused, sizes });
+const importer = new Importer({
+  propose, sizes,
+  failed: refused,
+  opened: (m) => open(m.id),
+  busy: (text) => { choose($('tab-files')); status(text); },
+});
+const library = new Library({
+  open: (m) => open(m.id),
+  changed: (m) => {
+    if (m.id !== map?.id) return;
+    if (m.trashed) start(); else know(m);
+  },
+  failed: (err) => { $('library-problem').textContent = err.message; },
+});
+
+function follow() {
   const q = new URLSearchParams(location.hash.slice(1));
-  const kind = q.get('kind');
-  if (kind in heights) field.kind.value = kind;
-  const size = q.get('size');
-  field.size.value = [...field.size.options].some((o) => o.value === size) ? size : '256';
-  field.seed.value = q.get('seed') ?? randomSeed();
-  setHeights();
-  if (q.has('min') && kind !== 'flat') field.min.value = q.get('min');
-  if (q.has('max')) field.max.value = q.get('max');
-  setFeature(Number(q.get('feature')) || field.size.value / 2);
-  field.roughness.value = q.get('roughness') ?? 0.5;
-}
-
-function showLabels() {
-  const flat = field.kind.value === 'flat';
-  form.classList.toggle('flat', flat);
-  $('max-label').textContent = flat ? 'Height' : 'Highest point';
-  field.featureOut.value = `${feature()} m`;
-  field.roughnessOut.value = `${Math.round(field.roughness.value * 100)}%`;
-  field.waterOut.value = `${field.water.value} m`;
-}
-
-function fileName() {
-  return `${field.kind.value}-${field.size.value}-${field.seed.value}.r32`;
-}
-
-let view;
-let current = null; // the full map on screen: { bytes, name }
-let request = null;
-let settle = 0;
-
-async function load(step) {
-  request?.abort();
-  const mine = request = new AbortController();
-  const size = Number(field.size.value);
-  const name = fileName();
-  const q = query();
-  history.replaceState(null, '', `#${q}`);
-  if (step > 1) q.set('step', step);
-  try {
-    const res = await fetch(`api/terrain.r32?${q}`, { signal: mine.signal });
-    if (!res.ok) throw new Error((await res.text()).trim());
-    const bytes = await res.arrayBuffer();
-    if (mine.signal.aborted) return;
-    // .r32 is little-endian, as is every platform a current browser runs on.
-    const map = new Float32Array(bytes);
-    let low = Infinity, high = -Infinity;
-    for (const h of map) { if (h < low) low = h; if (h > high) high = h; }
-    view.setMap(map, size, step, low, high);
-    if (step > 1) return;
-    current = { bytes, name };
-    $('download').disabled = false;
-    $('command').textContent = `terrain load ${name}`;
-    showStatus(`${size} × ${size} m, heights ${low.toFixed(1)} to ${high.toFixed(1)} m`);
-  } catch (err) {
-    if (err.name === 'AbortError') return;
-    showStatus(err instanceof TypeError ? 'The server is not answering.' : `Could not make this map: ${err.message}`, true);
+  if (q.has('map')) return open(q.get('map'));
+  const p = {};
+  if (q.has('kind')) p.kind = q.get('kind');
+  for (const k of ['size', 'seed', 'min', 'max', 'feature', 'roughness']) {
+    if (q.has(k) && Number.isFinite(Number(q.get(k)))) p[k] = Number(q.get(k));
   }
+  start(p);
 }
 
-// Shows a rough map at once, then the full one when the settings stop moving.
-function changed() {
-  showLabels();
-  clearTimeout(settle);
-  request?.abort();
-  current = null;
-  $('download').disabled = true;
-  const problem = !form.checkValidity() ? 'Check the highlighted setting.'
-    : field.kind.value !== 'flat' && Number(field.min.value) > Number(field.max.value)
-      ? 'The lowest point is above the highest point.' : '';
-  if (problem) return showStatus(problem, true);
-  showStatus('Generating…');
-  const step = Math.max(1, field.size.value / PREVIEW_SIDE);
-  const quick = 2 ** Math.ceil(Math.log2(step));
-  if (quick > 1) load(quick);
-  settle = setTimeout(() => load(1), quick > 1 ? 350 : 30);
-}
-
-let sizeBefore;
-form.addEventListener('submit', (e) => e.preventDefault());
-form.addEventListener('input', ({ target }) => {
-  if (target === field.water) {
-    view.setWater(Number(target.value));
-    return showLabels();
-  }
-  if (target.name === 'kind') setHeights();
-  if (target === field.size) {
-    setFeature(feature() * target.value / sizeBefore); // the same shapes, scaled up
-    sizeBefore = target.value;
-  }
-  changed();
-});
-$('shuffle').addEventListener('click', () => { field.seed.value = randomSeed(); changed(); });
-$('reset').addEventListener('click', () => view.resetCamera());
-$('download').addEventListener('click', () => {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([current.bytes], { type: 'application/octet-stream' }));
-  a.download = current.name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-});
-
-restore();
-sizeBefore = field.size.value;
-showLabels();
 try {
   view = new TerrainView($('view'), (angle) => {
     $('compass').firstElementChild.setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
   });
 } catch {
-  showStatus('This browser cannot draw the 3D view. It needs WebGL 2.', true);
+  status('This browser cannot draw the 3D view. It needs WebGL 2.', true);
 }
 if (view) {
   window.terrainView = view; // for the browser tests
-  for (const o of field.size.options) o.disabled = o.value > view.maxTexture;
-  changed();
+  for (const o of document.querySelectorAll('select[name=size] option')) o.disabled = o.value > view.maxTexture;
+  addEventListener('hashchange', follow);
+  follow();
 }

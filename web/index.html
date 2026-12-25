@@ -10,53 +10,177 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<form id="settings" autocomplete="off">
-  <h1>OpenSim Terrain</h1>
+<aside id="panel">
+  <header>
+    <div class="row">
+      <button type="button" id="open-library">Library</button>
+      <button type="button" id="new-map">New map</button>
+      <span class="space"></span>
+      <button type="button" id="undo" class="icon" aria-label="Undo" disabled><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6a4 4 0 0 1 0 8H6"/></svg></button>
+      <button type="button" id="redo" class="icon" aria-label="Redo" disabled><svg viewBox="0 0 16 16"><path d="M10 3l3.5 3.5L10 10M13 6.5H7a4 4 0 0 0 0 8h3"/></svg></button>
+    </div>
+    <input id="name" aria-label="Map name" placeholder="Name this map" maxlength="120" autocomplete="off">
+    <p id="saved" role="status"></p>
+  </header>
 
-  <fieldset id="kinds">
-    <legend>Terrain</legend>
-    <label><input type="radio" name="kind" value="hills" checked>Hills</label>
-    <label><input type="radio" name="kind" value="mountains">Mountains</label>
-    <label><input type="radio" name="kind" value="island">Island</label>
-    <label><input type="radio" name="kind" value="flat">Flat</label>
-  </fieldset>
+  <nav id="tabs" role="tablist" aria-label="Tools">
+    <button type="button" role="tab" id="tab-generate" aria-controls="generate" aria-selected="true">Generate</button>
+    <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="false" tabindex="-1">Files</button>
+    <button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="false" tabindex="-1">Details</button>
+  </nav>
 
-  <label class="row">Region size <select name="size"></select></label>
+  <form id="generate" class="tab" role="tabpanel" aria-labelledby="tab-generate" autocomplete="off">
+    <fieldset class="choices">
+      <legend>Terrain</legend>
+      <label><input type="radio" name="kind" value="hills" checked>Hills</label>
+      <label><input type="radio" name="kind" value="mountains">Mountains</label>
+      <label><input type="radio" name="kind" value="island">Island</label>
+      <label><input type="radio" name="kind" value="flat">Flat</label>
+    </fieldset>
+    <label class="row">Region size <select name="size"></select></label>
+    <div class="row shaped">
+      <label for="seed">Seed</label>
+      <span class="pair">
+        <input id="seed" name="seed" type="number" min="0" max="4294967295" step="1" required>
+        <button type="button" id="shuffle">New seed</button>
+      </span>
+    </div>
+    <label class="row shaped">Lowest point <span class="unit"><input name="min" type="number" min="-100" max="4000" step="any" required> m</span></label>
+    <label class="row"><span id="max-label">Highest point</span> <span class="unit"><input name="max" type="number" min="-100" max="4000" step="any" required> m</span></label>
+    <label class="slider shaped">Feature size <output name="featureOut"></output>
+      <input name="feature" type="range" min="4" max="13" step="any"></label>
+    <label class="slider shaped">Roughness <output name="roughnessOut"></output>
+      <input name="roughness" type="range" min="0" max="1" step="0.01"></label>
+    <p class="hint" id="generate-hint">Change a setting to see new terrain. Your map stays as it is until you choose to use it.</p>
+  </form>
 
-  <div class="row shaped">
-    <label for="seed">Seed</label>
-    <span class="pair">
-      <input id="seed" name="seed" type="number" min="0" max="4294967295" step="1" required>
-      <button type="button" id="shuffle">New seed</button>
-    </span>
+  <div id="files" class="tab" role="tabpanel" aria-labelledby="tab-files" hidden>
+    <h2>Import</h2>
+    <button type="button" id="choose-file">Choose a file…</button>
+    <input id="file" type="file" hidden accept=".r32,.f32,.raw,.r16,.r8,.ter,.png,.jpg,.jpeg,.tif,.tiff,.zip">
+    <p class="hint">Or drop one anywhere on the page: .r32, .raw, .r16, .ter, .png, .jpg, .tif, or a project .zip</p>
+    <form id="fit" autocomplete="off" hidden>
+      <p id="upload-name"></p>
+      <p id="fit-note" class="note" hidden></p>
+      <label class="row" id="kind-row">Holds <select name="kind">
+        <option value="llraw">Second Life terrain</option>
+        <option value="raw16">16-bit heights</option>
+        <option value="raw16be">16-bit, high byte first</option>
+        <option value="r32">32-bit heights</option>
+        <option value="raw8">8-bit heights</option>
+      </select></label>
+      <label class="row" id="width-row">Width in samples <input name="width" type="number" min="2" max="65536" step="1"></label>
+      <div id="fit-rest">
+        <div id="levels">
+          <label class="row">Height of black <span class="unit"><input name="low" type="number" min="-100000" max="100000" step="any" required> m</span></label>
+          <label class="row">Height of white <span class="unit"><input name="high" type="number" min="-100000" max="100000" step="any" required> m</span></label>
+        </div>
+        <label class="row">Region size <select name="size"></select></label>
+        <label class="row">Fit <select name="keep">
+          <option value="">Stretch to fit</option>
+          <option value="1">Keep scale</option>
+        </select></label>
+        <div id="keep-options">
+          <label class="row">Move east <span class="unit"><input name="east" type="number" step="1" value="0" required> m</span></label>
+          <label class="row">Move north <span class="unit"><input name="north" type="number" step="1" value="0" required> m</span></label>
+          <label class="row">New ground at <span class="unit"><input name="pad" type="number" min="-100" max="4000" step="any" value="10" required> m</span></label>
+        </div>
+        <label class="row">Turn <select name="turn">
+          <option value="0">No turn</option>
+          <option value="1">90° clockwise</option>
+          <option value="2">180°</option>
+          <option value="3">90° anticlockwise</option>
+        </select></label>
+        <label class="check"><input name="flipEW" type="checkbox"> Swap east and west</label>
+        <label class="check"><input name="flipNS" type="checkbox"> Swap north and south</label>
+      </div>
+    </form>
+
+    <h2>Export</h2>
+    <form id="export" autocomplete="off">
+      <label class="stack">Format <select name="format">
+        <option value="r32">.r32, exact, best for OpenSim</option>
+        <option value="ter">.ter, Terragen</option>
+        <option value="raw">.raw, Second Life</option>
+        <option value="png">.png, 16-bit, for other tools</option>
+        <option value="tiff">.tif, 32-bit, for other tools</option>
+      </select></label>
+      <label class="stack">File name <input id="file-name" name="name" maxlength="80"></label>
+      <p id="loss" class="note" hidden></p>
+      <button id="download" class="primary">Download</button>
+      <p id="waiting" class="hint" hidden>Use or cancel the new terrain first.</p>
+    </form>
+    <div id="load">
+      <p class="hint">Then, in the OpenSim console with the region selected:</p>
+      <div class="copy"><code id="command"></code><button type="button" data-copy="command">Copy</button></div>
+    </div>
+    <details>
+      <summary>Regions.ini lines for this size</summary>
+      <div class="copy"><code id="ini"></code><button type="button" data-copy="ini">Copy</button></div>
+      <p class="hint">Changing the size of a region that already exists needs a restart, and its neighbours must leave room.</p>
+    </details>
+    <div class="pair">
+      <button type="button" id="save-picture">Save a picture of the view</button>
+    </div>
+    <div class="pair">
+      <button type="button" id="save-project">Export project</button>
+    </div>
+    <p class="hint">A project file holds the map with its notes, tags and snapshots. Import it here or on another copy of this app.</p>
   </div>
-  <label class="row shaped">Lowest point <span class="unit"><input name="min" type="number" min="-100" max="4000" step="any" required> m</span></label>
-  <label class="row"><span id="max-label">Highest point</span> <span class="unit"><input name="max" type="number" min="-100" max="4000" step="any" required> m</span></label>
-  <label class="slider shaped">Feature size <output name="featureOut"></output>
-    <input name="feature" type="range" min="4" max="13" step="any"></label>
-  <label class="slider shaped">Roughness <output name="roughnessOut"></output>
-    <input name="roughness" type="range" min="0" max="1" step="0.01"></label>
 
-  <hr>
-  <label class="slider">Water level in this view <output name="waterOut"></output>
-    <input name="water" type="range" min="0" max="100" step="1" value="20"></label>
-
-  <hr>
-  <button type="button" id="download" class="primary" disabled>Download .r32</button>
-  <div id="load">
-    <p>Then, in the OpenSim console with the region selected:</p>
-    <code id="command"></code>
+  <div id="details" class="tab" role="tabpanel" aria-labelledby="tab-details" hidden>
+    <label class="stack">Notes <textarea id="notes" rows="5" maxlength="20000" placeholder="Which region is this for?"></textarea></label>
+    <label class="stack">Tags, separated by commas <input id="tags" autocomplete="off"></label>
+    <h2>Snapshots</h2>
+    <form id="snapshot" class="pair" autocomplete="off">
+      <input name="name" aria-label="Snapshot name" placeholder="Before the river" maxlength="120" required>
+      <button id="snap-button">Keep a copy</button>
+    </form>
+    <ul id="snapshots"></ul>
+    <p class="hint">Restoring a snapshot can be undone.</p>
   </div>
-</form>
+
+  <footer>
+    <label class="slider">Water level <output id="water-out"></output>
+      <input id="water" type="range" min="0" max="100" step="1" value="20"></label>
+  </footer>
+</aside>
 
 <main>
-  <canvas id="view" aria-label="3D view of the terrain"></canvas>
+  <canvas id="view" aria-label="3D view of the terrain" tabindex="0"></canvas>
   <div id="corner">
     <button type="button" id="reset">Reset view</button>
     <svg id="compass" viewBox="-20 -20 40 40" role="img" aria-label="Compass"><g><path d="M0-10 4 6 0 3-4 6z"/><text y="-12">N</text></g></svg>
   </div>
+  <div id="proposal" hidden>
+    <p id="proposal-text"></p>
+    <button type="button" id="use" class="primary">Use this terrain</button>
+    <button type="button" id="save-new">Save as a new map</button>
+    <button type="button" id="cancel">Cancel</button>
+  </div>
   <p id="help">Drag to turn, right-drag to pan, scroll to zoom</p>
   <p id="status" role="status"></p>
+  <div id="drop" hidden>Drop to import</div>
 </main>
+
+<dialog id="library" aria-labelledby="library-title">
+  <header>
+    <h1 id="library-title">Library</h1>
+    <input id="search" type="search" placeholder="Search names, notes and tags" aria-label="Search">
+    <label>Sort by <select id="sort">
+      <option value="updated">Last changed</option>
+      <option value="created">Newest</option>
+      <option value="name">Name</option>
+      <option value="size">Size</option>
+    </select></label>
+    <label class="check"><input id="show-trash" type="checkbox"> <span id="trash-label">Trash</span></label>
+    <span class="space"></span>
+    <button type="button" id="close-library">Close</button>
+  </header>
+  <div id="tag-filter"></div>
+  <ul id="maps"></ul>
+  <p id="no-maps" hidden></p>
+  <p id="library-problem" role="alert"></p>
+</dialog>
 </body>
 </html>
