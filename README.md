@@ -54,6 +54,10 @@ look around it in 3D, and download a file that loads straight into a region.
 - Exports `.r32`, `.ter`, `.raw`, 16-bit `.png` and 32-bit `.tif`, a map picture to
   use as the region's map tile, and 3D models for Blender (`.glb`) or printing (`.stl`).
 
+- Works for one person or a group: one password, or accounts that each have maps of
+  their own.
+- A documented [web API](web/api.html) for scripts.
+
 [PLAN.md](PLAN.md) says what comes next.
 
 ## Run it
@@ -87,6 +91,34 @@ ssh -L 8347:127.0.0.1:8347 <that machine>
 | `-data` or `TERRAIN_DATA` | The folder that maps are kept in. By default `~/.local/share/opensim-terrain`, or `%LOCALAPPDATA%\opensim-terrain` on Windows. In a container it is `/data`. |
 | `-share` or `TERRAIN_SHARE` | A folder that your simulators can reach too, to exchange terrain with running regions. By default `share` in the data folder. |
 | `TERRAIN_PASSWORD` | Ask visitors for this password. Any user name works. |
+
+### Accounts
+
+Without accounts, everyone who can reach the app shares the same maps. To give
+people maps of their own, add an account for each:
+
+```sh
+opensim-terrain account add Ann        # prints a password, which Ann can change
+opensim-terrain account list
+opensim-terrain account password Ann   # makes a new one, if it is lost
+opensim-terrain account remove Ann     # the maps stay in the data folder
+```
+
+From the first account on, everyone has to sign in and `TERRAIN_PASSWORD` isn't
+used. The first account gets the maps that are there already. A running app
+notices by itself. If the maps are in another folder than usual, say so with
+`-data`, before `account`. In a container, use
+`docker exec <container> /opensim-terrain account add Ann`.
+
+People also have their own stamps, presets and simulators.
+
+### Scripts
+
+Everything the page does, scripts can do too. The app has the documentation at
+`/api.html`, for example http://127.0.0.1:8347/api.html, with a link to it under Help.
+With accounts, a script uses a key that you make in the library, under your name.
+
+### Passwords
 
 A password sent over plain HTTP can be read on the way, so put the app behind an
 HTTPS proxy before using it outside a trusted network.
@@ -137,13 +169,14 @@ What was in the region is backed up first, every time, and the last 20 backups o
 each region can be put back. If a backup can't be made the region is left alone.
 
 Anyone who can use this app can change the regions you add to it, so set
-`TERRAIN_PASSWORD` first.
+`TERRAIN_PASSWORD` or add accounts first.
 
 ## Back up your maps
 
 Copy the data folder. Each map is a folder in it, with its heights as a plain
 `.r32` file. Your own stamps and presets are
-in it too, and so are your simulators with their remote admin passwords. "Export project" saves one map, with its notes and snapshots, as a
+in it too, and so are your simulators with their remote admin passwords,
+and `accounts.json`. "Export project" saves one map, with its notes and snapshots, as a
 file that another copy of the app can import.
 
 Only one copy of the app can use a data folder at a time.
@@ -162,6 +195,9 @@ unpacked OpenSim release:
 ```sh
 OPENSIM_BIN=/path/to/opensim-0.9.3.0/bin tools/regiontest/run.sh map.r32
 ```
+
+`tools/publish.sh` builds the container image for Intel/AMD and ARM machines and
+publishes it where you say.
 
 `tools/regiontest/admin.sh` does the same for sending, fetching and backups.
 `go run ./tools/fakesim` is a stand-in simulator for trying them without OpenSim.

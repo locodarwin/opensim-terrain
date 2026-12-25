@@ -74,7 +74,7 @@ under the same numbers.
 | M14 | Easier to use | **Built.** Folding panel, light and dark, help, progress and cancel, touch, a guided tour, version number |
 | M15 | Several regions | **Built.** Checks before download, splitting a large map, matching and editing neighbours |
 | M16 | Connected to a grid | **Built.** Send to and fetch from running regions, with backups and a list of regions |
-| M17 | Sharing it | Accounts, a documented web API, a published container image |
+| M17 | Sharing it | Accounts and a documented web API: **built.** A published container image: ready, waiting for a decision on where |
 
 How they were checked:
 
@@ -94,7 +94,7 @@ The first and fourth were confirmed on 24 December 2026.
 
 | Question | Default |
 | --- | --- |
-| Who uses it? | One person or a trusted group. No accounts. |
+| Who uses it? | One person or a trusted group. Accounts are there for those who want them; without any, everyone shares the maps. |
 | How is it protected? | Listens on this machine only unless told otherwise. Optional shared password. HTTPS comes from a reverse proxy. |
 | Where do maps live? | On the server, in one data folder that is easy to back up. |
 | What happens to edits when regenerating? | They stay on top of the new ground unless you say otherwise. Hand edits are kept as height added or taken away. |

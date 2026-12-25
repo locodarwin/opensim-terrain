@@ -25,7 +25,7 @@ import (
 )
 
 // version is raised with each release.
-const version = "0.16.0"
+const version = "0.17.0"
 
 func main() {
 	log.SetFlags(0)
@@ -40,8 +40,11 @@ func run() error {
 	share := flag.String("share", os.Getenv("TERRAIN_SHARE"), "folder that simulators can reach too, to exchange terrain (TERRAIN_SHARE; share in the data folder by default)")
 	show := flag.Bool("version", false, "say which version this is")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: opensim-terrain [-addr host:port] [-data folder]\n\n"+
-			"Set TERRAIN_PASSWORD to ask visitors for a password.\n\n")
+		fmt.Fprint(flag.CommandLine.Output(), "Usage: opensim-terrain [-addr host:port] [-data folder]\n"+
+			"       opensim-terrain [-data folder] account add|password|remove <name>\n"+
+			"       opensim-terrain [-data folder] account list\n\n"+
+			"Set TERRAIN_PASSWORD to ask visitors for a password, or add accounts to give\n"+
+			"each person maps of their own.\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -49,6 +52,10 @@ func run() error {
 		v := about()
 		fmt.Println(strings.TrimSpace("opensim-terrain " + v.Number + " " + v.Commit + " " + v.Date))
 		return nil
+	}
+
+	if flag.NArg() > 0 {
+		return accounts(*data, flag.Args())
 	}
 
 	password := os.Getenv("TERRAIN_PASSWORD")
@@ -61,7 +68,15 @@ func run() error {
 			return err
 		}
 	}
-	handler, err := server.New(web.Files, maps, password, about())
+	people, err := server.NewPeople(*data, maps, *share)
+	if err != nil {
+		return err
+	}
+	named, err := people.Any()
+	if err != nil {
+		return err
+	}
+	handler, err := server.New(web.Files, maps, password, about(), people)
 	if err != nil {
 		return err
 	}
@@ -70,8 +85,11 @@ func run() error {
 		return err
 	}
 	log.Printf("opensim-terrain is at http://%s/ and keeps maps in %s", ln.Addr(), *data)
-	if tcp, ok := ln.Addr().(*net.TCPAddr); ok && !tcp.IP.IsLoopback() && password == "" {
-		log.Print("anyone who can reach this address can use it: set TERRAIN_PASSWORD to ask for a password")
+	if tcp, ok := ln.Addr().(*net.TCPAddr); ok && !tcp.IP.IsLoopback() && password == "" && !named {
+		log.Print("anyone who can reach this address can use it: set TERRAIN_PASSWORD to ask for a password, or add accounts")
+	}
+	if named && password != "" {
+		log.Print("there are accounts, so TERRAIN_PASSWORD isn't used")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -79,7 +97,11 @@ func run() error {
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() { // empty the trash of old maps, now and twice a day
 		for ctx.Err() == nil {
-			if err := maps.Purge(time.Now()); err != nil {
+			all, err := people.Stores()
+			for _, st := range all {
+				err = errors.Join(err, st.Purge(time.Now()))
+			}
+			if err != nil {
 				log.Printf("emptying the trash: %v", err)
 			}
 			select {

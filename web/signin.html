@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to OpenSim Terrain</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M0 14 6 3l3 5 2-3 5 9z' fill='%234f7a4a'/></svg>">
+<script src="early.js"></script>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="signin.js"></script>
+</head>
+<body class="page">
+<main>
+  <form id="sign-in" class="card">
+    <h1>OpenSim Terrain</h1>
+    <label class="stack">Name <input name="name" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+    <label class="stack">Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <p id="problem" class="bad" role="alert"></p>
+    <button class="primary">Sign in</button>
+    <p class="hint">Whoever runs this app makes the accounts, and can give you a new password.</p>
+  </form>
+</main>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSim Terrain: web API</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M0 14 6 3l3 5 2-3 5 9z' fill='%234f7a4a'/></svg>">
+<script src="early.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="page">
+<main class="doc">
+<h1>Web API for scripts</h1>
+<p>Scripts can do what the page does, over HTTP. Requests and answers are JSON unless it says otherwise. The examples use <code>curl</code>, and <code>jq</code> to read answers.</p>
+<p><a href="./">Back to the app</a></p>
+
+<h2>Getting in</h2>
+<p>If the app has accounts, open the library, choose your name at the top and make a key. Send it with every request. A script then works with your maps:</p>
+<pre>curl -H "Authorization: Bearer terrain_…" http://127.0.0.1:8347/api/maps</pre>
+<p>If the app has one password for everybody, use <code>curl -u :password</code>. If it has neither, nothing is needed.</p>
+
+<h2>An example</h2>
+<p>This makes an island, puts a copy of it in a file that OpenSim loads, then looks for problems:</p>
+<pre class="run">APP=http://127.0.0.1:8347
+ID=$(curl -sf $APP/api/maps -d '{
+  "name": "Island", "water": 20,
+  "source": {"generate": {"kind": "island", "size": 512, "seed": 42,
+    "min": 0, "max": 90, "feature": 256, "roughness": 0.5, "shore": 20}}
+}' | jq -r .id)
+curl -sf "$APP/api/maps/$ID/download?format=r32" -o island.r32
+curl -sf "$APP/api/maps/$ID/check" | jq .findings</pre>
+<p>This makes a map from a file you have:</p>
+<pre class="run">UP=$(curl -sf "$APP/api/uploads?name=island.r32" --data-binary @island.r32 | jq -r .id)
+curl -sf $APP/api/uploads/$UP -d '{}' | jq '{w, h}'
+curl -sf $APP/api/maps -d "{
+  \"name\": \"From a file\", \"water\": 20,
+  \"source\": {\"upload\": \"$UP\", \"fit\": {\"size\": 512}}
+}" | jq .id</pre>
+
+<h2>When something is wrong</h2>
+<p>The answer has a status of 400 or more and one line of plain text that says why.</p>
+<table>
+<tr><th scope="row">400</th><td>The request can't be done as asked.</td></tr>
+<tr><th scope="row">401</th><td>You aren't signed in, or the key is wrong.</td></tr>
+<tr><th scope="row">404</th><td>There is no such map, or other thing.</td></tr>
+<tr><th scope="row">409</th><td>The map was changed since the revision you gave. Ask for it again.</td></tr>
+<tr><th scope="row">502</th><td>The simulator didn't answer, or said no.</td></tr>
+</table>
+
+<h2>Maps</h2>
+<p>A map has an <code>id</code>, a <code>name</code>, a <code>size</code> in metres, a <code>water</code> level and a <code>rev</code>, which goes up whenever its heights change. Requests that change the heights take the <code>rev</code> you know, so that nobody's work is lost.</p>
+<dl>
+<dt><code>GET /api/maps</code></dt><dd>Every map, with those in the trash. These have <code>trashed</code>.</dd>
+<dt><code>POST /api/maps</code></dt><dd>Makes a map: <code>{"name", "water", "source"}</code>. See Sources below.</dd>
+<dt><code>GET /api/maps/{id}</code></dt><dd>One map.</dd>
+<dt><code>PATCH /api/maps/{id}</code></dt><dd>Changes any of <code>{"name", "notes", "tags", "water"}</code>.</dd>
+<dt><code>DELETE /api/maps/{id}</code></dt><dd>Puts it in the trash. With <code>?forever</code>, a map that is there already is deleted for good.</dd>
+<dt><code>POST /api/maps/{id}/restore</code></dt><dd>Takes it out of the trash.</dd>
+<dt><code>POST /api/maps/{id}/duplicate</code></dt><dd>Makes a copy.</dd>
+<dt><code>POST /api/maps/{id}/replace</code></dt><dd>Puts new terrain in: <code>{"rev", "source"}</code>. It can be undone.</dd>
+<dt><code>POST /api/maps/{id}/undo?rev=…</code></dt><dd>Takes back the last change. With <code>&amp;redo</code> it puts one back. The answer isn't JSON; ask for the map to see where it is now.</dd>
+<dt><code>POST /api/maps/{id}/snapshots</code></dt><dd>Keeps a copy of the heights: <code>{"name"}</code>.</dd>
+</dl>
+
+<h2>Getting a map out</h2>
+<dl>
+<dt><code>GET /api/maps/{id}/download?format=…</code></dt><dd>A file: <code>r32</code>, <code>ter</code>, <code>raw</code>, <code>png</code> or <code>tiff</code>.</dd>
+<dt><code>GET /api/maps/{id}/heights</code></dt><dd>The heights alone: 32-bit little-endian floats in metres, west to east, with the southern row first. This is also what a <code>.r32</code> file is.</dd>
+<dt><code>GET /api/maps/{id}/thumb.png</code></dt><dd>A small picture.</dd>
+<dt><code>GET /api/maps/{id}/project</code></dt><dd>A <code>.zip</code> with everything, to import elsewhere.</dd>
+<dt><code>GET /api/maps/{id}/check</code></dt><dd>What may be wrong with it: spikes, sheer drops, heights at the limit, land at the edge.</dd>
+<dt><code>GET /api/maps/{id}/regions.zip?size=256&amp;east=1000&amp;north=1000</code></dt><dd>The map divided into regions of that size, with load commands. East and north are where its south-west corner is on the grid.</dd>
+</dl>
+
+<h2>Sources</h2>
+<p>A source says where terrain comes from. It is one of these:</p>
+<dl>
+<dt><code>{"generate": {…}}</code></dt><dd><code>kind</code> is flat, hills, mountains, island, archipelago, coast, lagoon, volcano, canyons, mesas, dunes or valley. <code>size</code> is a multiple of 256 up to 4096. <code>seed</code> is any whole number. <code>min</code> and <code>max</code> are the lowest and highest ground, <code>feature</code> the distance between large features, all in metres, and <code>roughness</code> goes from 0 to 1. Kinds with a coast take <code>shore</code>, the height of the water. The address of the page shows these settings before you save a map, so you can find good ones there.</dd>
+<dt><code>{"upload": "…", "fit": {…}}</code></dt><dd>An uploaded file. <code>size</code> is the region's. Files whose values aren't metres, such as images, also need <code>low</code> and <code>high</code>. <code>"keep": true</code> keeps one sample to a metre instead of stretching.</dd>
+<dt><code>{"process": {…}}</code></dt><dd>A tool used on a map: <code>"map"</code> is its id and <code>"kind"</code> the tool. For example <code>{"map": "…", "kind": "rain", "strength": 0.5, "scale": 16, "water": 20}</code> or <code>{"map": "…", "kind": "heights", "raise": 5}</code>.</dd>
+</dl>
+
+<h2>Uploads</h2>
+<dl>
+<dt><code>POST /api/uploads?name=file.png</code></dt><dd>Send the file itself. The answer has its <code>id</code>. It is kept for a while, not for good.</dd>
+<dt><code>POST /api/uploads/{id}</code></dt><dd>Reads it, with <code>{}</code>, and says what is in it. This has to come before a source uses it.</dd>
+</dl>
+
+<h2>Running regions</h2>
+<p>Add your simulators on the Regions tab first. Region names go into addresses with <code>%20</code> for a space.</p>
+<dl>
+<dt><code>GET /api/grid</code></dt><dd>The simulators, with their regions and the backups of those.</dd>
+<dt><code>GET /api/grid/{id}/regions/{region}</code></dt><dd>Asks the simulator how many people are in a region.</dd>
+<dt><code>POST /api/grid/{id}/regions/{region}/send</code></dt><dd>Puts a map in the region: <code>{"map"}</code>. What was there is backed up first. Nobody is asked whether that is all right.</dd>
+<dt><code>POST /api/grid/{id}/regions/{region}/fetch</code></dt><dd>Makes a new map of the region's terrain, with <code>{}</code>, or of a backup, with <code>{"backup"}</code>.</dd>
+<dt><code>POST /api/grid/{id}/backups/{backup}</code></dt><dd>Puts a backup back.</dd>
+</dl>
+
+<h2>The rest</h2>
+<dl>
+<dt><code>GET /api/about</code></dt><dd>The version of the app.</dd>
+<dt><code>GET /healthz</code></dt><dd>Says <code>ok</code>, without a password.</dd>
+</dl>
+<p>The page uses more than this. What isn't on this list may change from one version to the next.</p>
+</main>
+</body>
+</html>

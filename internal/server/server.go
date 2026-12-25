@@ -29,10 +29,16 @@ type server struct {
 	store   *store.Store
 	uploads uploads
 	jobs    jobs
-	gifts   gifts
-	turns   sync.Map // of *sync.Mutex, by region
+	people  *People // nil if there can't be accounts
+	*common
 	version Version
-	busy    chan struct{} // held by requests that work on whole maps
+}
+
+// common is what everyone's maps share.
+type common struct {
+	busy  chan struct{} // held by requests that work on whole maps
+	gifts gifts
+	turns sync.Map // of *sync.Mutex, by region
 }
 
 // Version says which app this is.
@@ -45,25 +51,34 @@ type Version struct {
 func (s *server) about(w http.ResponseWriter, _ *http.Request) error { return sendJSON(w, s.version) }
 
 // New returns the app's handler, which keeps maps in st. With a password,
-// every request except the health check needs it; the user name is ignored.
-func New(files fs.FS, st *store.Store, password string, version Version) (http.Handler, error) {
+// every request except the health check needs it; the user name is ignored. As
+// soon as there are accounts in people, those count instead.
+func New(files fs.FS, st *store.Store, password string, version Version, people *People) (http.Handler, error) {
 	static, err := loadStatic(files)
 	if err != nil {
 		return nil, err
 	}
-	s := &server{store: st, uploads: uploads{dir: st.TempDir()}, busy: make(chan struct{}, maxBusy), version: version}
-	app := http.NewServeMux()
-	app.Handle("GET /", static)
-	app.HandleFunc("GET /api/terrain.r32", s.terrain)
-	s.routes(app)
+	all := &common{busy: make(chan struct{}, maxBusy)}
+	app := func(st *store.Store) http.Handler {
+		s := &server{store: st, uploads: uploads{dir: st.TempDir()}, version: version, people: people, common: all}
+		mux := http.NewServeMux()
+		mux.Handle("GET /", static)
+		mux.HandleFunc("GET /api/terrain.r32", s.terrain)
+		s.routes(mux)
+		return mux
+	}
+	open := requirePassword(password, app(st))
+	if people != nil {
+		open = people.gate(static, open, app)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
-	mux.HandleFunc("GET /give/{key}/{name}", s.gifts.give) // simulators have no password
+	mux.HandleFunc("GET /give/{key}/{name}", all.gifts.give) // simulators have no password
 	// Other websites open in the same browser must not be able to change maps.
-	mux.Handle("/", http.NewCrossOriginProtection().Handler(requirePassword(password, app)))
+	mux.Handle("/", http.NewCrossOriginProtection().Handler(open))
 	return mux, nil
 }
 
@@ -183,8 +198,8 @@ type asset struct {
 }
 
 // loadStatic compresses the embedded files once, at start.
-func loadStatic(files fs.FS) (http.Handler, error) {
-	assets := map[string]asset{}
+func loadStatic(files fs.FS) (*assets, error) {
+	all := map[string]asset{}
 	err := fs.WalkDir(files, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -206,35 +221,42 @@ func loadStatic(files fs.FS) (http.Handler, error) {
 			kind = "text/javascript; charset=utf-8" // some systems register another type
 		}
 		sum := sha256.Sum256(body)
-		assets["/"+name] = asset{kind, `"` + hex.EncodeToString(sum[:8]) + `"`, body, b.Bytes()}
+		all["/"+name] = asset{kind, `"` + hex.EncodeToString(sum[:8]) + `"`, body, b.Bytes()}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	assets["/"] = assets["/index.html"]
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a, ok := assets[r.URL.Path]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		h := w.Header()
-		h.Set("Content-Type", a.mime)
-		h.Set("ETag", a.etag)
-		h.Set("Cache-Control", "no-cache") // ask each time, so an upgrade shows at once
-		h.Set("Vary", "Accept-Encoding")
-		h.Set("X-Content-Type-Options", "nosniff")
-		if r.Header.Get("If-None-Match") == a.etag {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		body := a.plain
-		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-			h.Set("Content-Encoding", "gzip")
-			body = a.gzip
-		}
-		h.Set("Content-Length", strconv.Itoa(len(body)))
-		w.Write(body)
-	}), nil
+	all["/"] = all["/index.html"]
+	return &assets{all}, nil
+}
+
+// assets are the files of the app.
+type assets struct{ all map[string]asset }
+
+func (s *assets) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.serve(w, r, r.URL.Path) }
+
+func (s *assets) serve(w http.ResponseWriter, r *http.Request, name string) {
+	a, ok := s.all[name]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", a.mime)
+	h.Set("ETag", a.etag)
+	h.Set("Cache-Control", "no-cache") // ask each time, so an upgrade shows at once
+	h.Set("Vary", "Accept-Encoding")
+	h.Set("X-Content-Type-Options", "nosniff")
+	if r.Header.Get("If-None-Match") == a.etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	body := a.plain
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		h.Set("Content-Encoding", "gzip")
+		body = a.gzip
+	}
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.Write(body)
 }

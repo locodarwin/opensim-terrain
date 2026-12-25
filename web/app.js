@@ -18,6 +18,7 @@ import { Measurer } from './measure.js';
 import { Look } from './look.js';
 import { Regions } from './regions.js';
 import { Grid } from './grid.js';
+import { Account } from './account.js';
 import { Checks } from './checks.js';
 import { help } from './help.js';
 import { Walk } from './walk.js';
@@ -70,9 +71,11 @@ const saver = new Saver((state, message) => {
 
 // ---- What is on screen
 
+let lost = ''; // why the map that was asked for isn't here
 function describe(size, extra = '') {
   sculptor?.labels(); // a brush is never wider than the map
   status(`${size} × ${size} m, heights ${view.low.toFixed(1)} to ${view.high.toFixed(1)} m${extra}`);
+  if (lost && !map) status(`${lost} This is new terrain instead.`, true);
 }
 
 // Shows terrain that isn't part of the open map yet. Step 1 is the real thing;
@@ -304,7 +307,10 @@ async function open(id) {
     show({ ...next, rev }, heights);
   } catch (err) {
     if (turn !== opening) return;
-    if (!map) start();
+    if (!map) {
+      lost = err.message;
+      start();
+    }
     showDraft();
     failed(err);
   } finally {
@@ -314,6 +320,7 @@ async function open(id) {
 
 function show(next, heights) {
   opening++;
+  lost = '';
   draft = null;
   regions.forget();
   kept = heights;
@@ -958,6 +965,8 @@ const library = new Library({
   },
   failed: (err) => { $('library-problem').textContent = err.message; },
 });
+
+new Account();
 
 function follow() {
   const q = new URLSearchParams(location.hash.slice(1));

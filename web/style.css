@@ -158,6 +158,33 @@ main:has(#walking:not([hidden])) #borders { display: none; }
 #sim-results .warn { border-left-color: var(--bad); }
 #sim-problem { color: var(--bad); }
 #sim-problem:empty, #sim-results:empty { display: none; }
+#account { width: min(460px, 94vw); height: fit-content; max-height: 94dvh; }
+#account:not([open]) { display: none; }
+.card { display: grid; gap: 14px; padding: 16px 18px; overflow-y: auto; }
+#account form.stack { gap: 8px; }
+#account-status:empty, #problem:empty { display: none; }
+#account .pair input { flex: 1; min-width: 0; }
+#keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+#keys li { display: flex; align-items: center; gap: 8px; }
+#keys span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#keys small { color: var(--quiet); }
+#key { overflow-wrap: anywhere; }
+p.bad { color: var(--bad); }
+.page { display: block; height: auto; min-height: 100dvh; }
+.page main { all: unset; display: block; }
+.page .card { width: min(340px, 92vw); margin: 16vh auto 0; padding: 22px; border: 1px solid var(--line); border-radius: 10px; }
+.page .doc { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; line-height: 1.55; }
+.doc h1 { font-size: 22px; }
+.doc h2 { font-size: 17px; margin: 26px 0 8px; }
+.doc p { margin: 8px 0; }
+.doc pre { white-space: pre; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); overflow-x: auto; }
+.doc code { display: inline; padding: 0; border: 0; background: none; font-size: 13px; white-space: inherit; user-select: auto; }
+.doc :not(pre) > code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); overflow-wrap: anywhere; }
+.doc dt { margin-top: 10px; overflow-wrap: anywhere; }
+.doc dt code { font-weight: 600; }
+.doc dd { margin: 2px 0 0 18px; }
+.doc th { text-align: left; padding: 3px 14px 3px 0; }
+a { color: var(--accent); }
 #seeds { width: min(760px, 94vw); height: fit-content; max-height: 94vh; }
 #seed-list { list-style: none; margin: 0; padding: 14px 18px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; overflow-y: auto; }
 #seed-list button { width: 100%; padding: 0 0 4px; }

@@ -17,14 +17,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/locodarwin/opensim-terrain/internal/account"
 	"github.com/locodarwin/opensim-terrain/internal/format"
 	"github.com/locodarwin/opensim-terrain/internal/opensim"
 	"github.com/locodarwin/opensim-terrain/internal/store"
 	"github.com/locodarwin/opensim-terrain/internal/terrain"
 )
 
-func (s *server) routes(mux *http.ServeMux) {
-	for pattern, h := range map[string]func(w http.ResponseWriter, r *http.Request) error{
+// calls are the web API. web/api.html documents the ones meant for scripts.
+func (s *server) calls() map[string]func(w http.ResponseWriter, r *http.Request) error {
+	return map[string]func(w http.ResponseWriter, r *http.Request) error{
 		"GET /api/maps":                              s.listMaps,
 		"POST /api/maps":                             s.createMap,
 		"GET /api/maps/{id}":                         s.getMap,
@@ -72,6 +74,10 @@ func (s *server) routes(mux *http.ServeMux) {
 		"POST /api/grid/{id}/regions/{region}/send":  s.sendToRegion,
 		"POST /api/grid/{id}/regions/{region}/fetch": s.fetchRegion,
 		"POST /api/grid/{id}/backups/{backup}":       s.putBack,
+		"GET /api/session":                           s.session,
+		"POST /api/session/password":                 s.setPassword,
+		"POST /api/session/keys":                     s.addKey,
+		"DELETE /api/session/keys/{key}":             s.removeKey,
 		"GET /api/about":                             s.about,
 		"GET /api/thumb.png":                         s.sample,
 		"GET /api/presets":                           s.listPresets,
@@ -81,7 +87,11 @@ func (s *server) routes(mux *http.ServeMux) {
 		"POST /api/stamps":                           s.addStamp,
 		"GET /api/stamps/{id}":                       s.stamp,
 		"DELETE /api/stamps/{id}":                    s.deleteStamp,
-	} {
+	}
+}
+
+func (s *server) routes(mux *http.ServeMux) {
+	for pattern, h := range s.calls() {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := h(w, r); err != nil {
 				fail(w, r, err)
@@ -103,13 +113,17 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case r.Context().Err() != nil:
 		return // the browser went away
-	case errors.As(err, &bad), errors.As(err, &worse), errors.As(err, new(folderError)):
+	case errors.As(err, &bad), errors.As(err, &worse), errors.As(err, new(folderError)), errors.As(err, new(account.Problem)):
 		code = http.StatusBadRequest
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoStamp), errors.Is(err, store.ErrNoPreset),
 		errors.Is(err, store.ErrNoSim), errors.Is(err, store.ErrNoBackup):
 		code = http.StatusNotFound
 	case errors.As(err, new(opensim.Error)), errors.Is(err, opensim.ErrNoMethod):
 		code = http.StatusBadGateway
+	case errors.As(err, new(forbidden)):
+		code = http.StatusForbidden
+	case errors.As(err, new(tooSoon)):
+		code = http.StatusTooManyRequests
 	case errors.Is(err, store.ErrConflict):
 		code = http.StatusConflict
 	case errors.As(err, &large):

@@ -129,3 +129,8 @@ export const lookAtRegion = (id, name) => json('GET', region(id, name));
 export const sendToRegion = (id, name, map, withoutBackup) => json('POST', `${region(id, name)}/send`, { map, withoutBackup });
 export const fetchRegion = (id, name, backup) => json('POST', `${region(id, name)}/fetch`, { backup });
 export const putBackupBack = (id, backup) => json('POST', `${sim(id)}/backups/${backup}`);
+export const session = () => json('GET', 'api/session');
+export const signOut = () => send('DELETE', 'api/session');
+export const setPassword = (old, next) => send('POST', 'api/session/password', { old, new: next });
+export const addKey = (name) => json('POST', 'api/session/keys', { name });
+export const removeKey = (id) => send('DELETE', `api/session/keys/${id}`);

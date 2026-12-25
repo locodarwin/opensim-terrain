@@ -1,6 +1,7 @@
 *
 !go.mod
 !main.go
+!accounts.go
 !internal
 !web
 web/test

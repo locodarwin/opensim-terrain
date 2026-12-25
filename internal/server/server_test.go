@@ -18,7 +18,7 @@ func handler(t *testing.T, password string) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(web.Files, st, password, Version{Number: "1.2.3"})
+	h, err := New(web.Files, st, password, Version{Number: "1.2.3"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

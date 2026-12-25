@@ -818,6 +818,7 @@
     <button type="button" id="guide-close">Close</button>
   </header>
   <div id="guide-parts"></div>
+  <p class="hint"><a href="api.html" target="_blank">Web API for scripts</a></p>
   <p class="hint" id="version"></p>
 </dialog>
 
@@ -913,12 +914,45 @@ enabled_methods = admin_get_opensim_version|admin_get_agent_count|admin_load_hei
     </select></label>
     <label class="check"><input id="show-trash" type="checkbox"> <span id="trash-label">Trash</span></label>
     <span class="space"></span>
+    <button type="button" id="open-account" hidden></button>
     <button type="button" id="close-library">Close</button>
   </header>
   <div id="tag-filter"></div>
   <ul id="maps"></ul>
   <p id="no-maps" hidden></p>
   <p id="library-problem" role="alert"></p>
+</dialog>
+
+<dialog id="account" aria-labelledby="account-title">
+  <header>
+    <h1 id="account-title"></h1>
+    <span class="space"></span>
+    <button type="button" id="sign-out">Sign out</button>
+    <button type="button" id="close-account">Close</button>
+  </header>
+  <div class="card">
+    <p id="account-status" class="hint" role="status"></p>
+    <form id="new-password" class="stack">
+      <h2>Change your password</h2>
+      <input name="username" autocomplete="username" hidden>
+      <label class="stack">The one you have <input name="old" type="password" autocomplete="current-password" required></label>
+      <label class="stack">A new one, 8 characters or more <input name="fresh" type="password" autocomplete="new-password" minlength="8" maxlength="1000" required></label>
+      <button>Change it</button>
+    </form>
+    <div class="stack">
+      <h2>Keys for scripts</h2>
+      <p class="hint">A key lets a script use your maps without your password. The <a href="api.html" target="_blank">web API</a> page says how.</p>
+      <ul id="keys"></ul>
+      <div id="key-shown" hidden>
+        <p>Copy it now. It isn't shown again.</p>
+        <div class="copy"><code id="key"></code><button type="button" data-copy="key">Copy</button></div>
+      </div>
+      <form id="new-key" class="pair">
+        <input name="name" maxlength="120" required placeholder="What is it for?" aria-label="Name of the key" autocomplete="off">
+        <button>Make a key</button>
+      </form>
+    </div>
+  </div>
 </dialog>
 </body>
 </html>
