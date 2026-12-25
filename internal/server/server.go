@@ -131,6 +131,21 @@ func parseParams(q url.Values) (terrain.Params, error) {
 	float("max", &p.Max)
 	float("feature", &p.Feature)
 	float("roughness", &p.Roughness)
+	if q.Has("east") {
+		float("east", &p.East)
+	}
+	if q.Has("north") {
+		float("north", &p.North)
+	}
+	if c := q.Get("curve"); c != "" {
+		for _, v := range strings.Split(c, ",") {
+			number("curve", func(string) error {
+				f, err := strconv.ParseFloat(v, 64)
+				p.Curve = append(p.Curve, f)
+				return err
+			})
+		}
+	}
 	if q.Has("step") {
 		number("step", func(s string) (err error) { p.Step, err = strconv.Atoi(s); return })
 	}

@@ -7,6 +7,8 @@ import { Saver } from './saver.js';
 import { Generator } from './generator.js';
 import { Importer } from './importer.js';
 import { Sculptor } from './sculpt.js';
+import { Selector } from './select.js';
+import { Areas, SELECTED, PROTECTED } from './areas.js';
 import { differences } from './compare.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,10 +18,12 @@ const revs = new Map(); // the latest revision of each map, for changes still wa
 let kept = null; // the open map's heights
 // Terrain that is on screen but not in the open map: { source, size, name, ready }.
 let draft = null;
+let areas = null; // what is selected and protected on the open map, if anything ever was
 let request = null;
 let comparing = null; // the change at each metre, while two versions are compared
 let view;
 let sculptor;
+let selector;
 
 const sizes = [];
 for (let s = 256; s <= 4096; s += 256) sizes.push(new Option(`${s} × ${s} m`, s));
@@ -55,13 +59,15 @@ async function propose(source, size, name, step = 1) {
   const mine = request = new AbortController();
   if (source.generate) importer.close();
   else generator.stop();
-  draft = { source, size, name, ready: false };
+  draft = { source, size, name, ready: false, sent: { ...source, into: into(size) } };
   if (!map) history.replaceState(null, '', source.generate ? `#${new URLSearchParams(source.generate)}` : '#');
   showDraft();
   if (!step || step === 1) status('Working…');
   try {
     if (size > view.maxTexture) throw new Error(`This browser can only draw maps up to ${view.maxTexture} m.`);
-    const { heights, limited } = await api.preview(source, step, undefined, mine.signal);
+    if (draft.sent.into) await saver.idle(); // the server has to know the ground and the areas
+    if (mine.signal.aborted) return;
+    const { heights, limited } = await api.preview(draft.sent, step, undefined, mine.signal);
     if (mine.signal.aborted) return;
     view.setMap(heights, size);
     if (step > 1) return;
@@ -73,6 +79,16 @@ async function propose(source, size, name, step = 1) {
     if (mine.signal.aborted) return;
     failed(err);
   }
+}
+
+// Says how new terrain goes into the open map, if some of the map has to stay.
+function into(size) {
+  if (!map || size !== map.size || !(areas?.selected || areas?.protected)) return undefined;
+  const blend = $('blend');
+  return { map: map.id, within: areas.selected > 0 && $('within').checked, blend: blend.checkValidity() ? Number(blend.value) : 0 };
+}
+for (const id of ['within', 'blend']) {
+  $(id).addEventListener('input', () => { if (draft && map) propose(draft.source, draft.size, draft.name); });
 }
 
 // A setting that can't be used leaves the last terrain on screen but takes
@@ -94,9 +110,49 @@ function showDraft() {
     $('use').hidden = !fits;
     $('save-new').hidden = $('cancel').hidden = !map;
     $('use').disabled = $('save-new').disabled = !draft.ready;
+    $('within-row').hidden = !map || !fits || !areas?.selected;
+    $('blend-row').hidden = !map || !fits || !(areas?.protected || (areas?.selected && $('within').checked));
   }
+  showAreas();
   showButtons();
 }
+
+// Draws the areas, unless the ground on screen isn't the open map's.
+let filling = false; // the Select tab is open
+function showAreas() {
+  const any = areas && (areas.selected || areas.protected);
+  view.setAreas((any || filling) && areas?.size === (draft?.size ?? view.size) && !comparing ? areas : null, filling);
+  selector?.show(areas);
+  $('limits').hidden = !any;
+  $('limits-off').hidden = !areas?.selected;
+  $('limits-text').textContent = areas?.selected ? 'Brushes only work in the selected area.' : 'Brushes leave protected ground alone.';
+}
+
+// The open map's areas, made when first needed.
+function theAreas() {
+  if (areas?.size !== view.size) {
+    areas = new Areas(view.size);
+    showAreas();
+  }
+  return areas;
+}
+
+// Saves areas after they changed.
+async function areasChanged(...kinds) {
+  view.areasChanged();
+  showAreas();
+  try {
+    await creating;
+  } catch {
+    return; // the reason is on screen already
+  }
+  const { id } = map;
+  for (const kind of kinds) {
+    const bits = areas[kind === SELECTED ? 'selected' : 'protected'] ? areas.pack(kind) : new Uint8Array();
+    saver.run(() => api.setArea(id, kind === SELECTED ? 'selected' : 'protected', bits)).then((next) => { if (map?.id === id) know(next); }, failed);
+  }
+}
+$('limits-off').addEventListener('click', () => $('deselect').click());
 
 function showButtons() {
   const still = Boolean(map) && !draft && !comparing && !saver.stuck;
@@ -148,7 +204,7 @@ function start(params) {
   $('saved').textContent = 'Not saved yet';
   document.title = 'OpenSim Terrain';
   setWater(20);
-  generator.fill(params ?? { ...generator.params, seed: undefined });
+  generator.fill(params ?? { ...generator.params, seed: undefined, east: 0, north: 0 });
   generator.changed();
 }
 
@@ -160,7 +216,8 @@ function leave() {
   generator.stop();
   importer.close();
   saver.reset();
-  draft = null;
+  draft = areas = null;
+  $('within').checked = true;
 }
 
 let opening = 0;
@@ -173,8 +230,14 @@ async function open(id) {
   try {
     const next = await api.getMap(id);
     if (next.size > view.maxTexture) throw new Error(`This browser can only draw maps up to ${view.maxTexture} m.`);
-    const { rev, heights } = await api.heights(id);
+    const [{ rev, heights }, ...bits] = await Promise.all([api.heights(id),
+      ...['selected', 'protected'].map((kind) => (next.areas[kind] ? api.area(id, kind) : null))]);
     if (turn !== opening) return;
+    if (bits[0] || bits[1]) {
+      areas = new Areas(next.size);
+      if (bits[0]) areas.unpack(SELECTED, bits[0]);
+      if (bits[1]) areas.unpack(PROTECTED, bits[1]);
+    }
     map = null;
     show({ ...next, rev }, heights);
   } catch (err) {
@@ -212,10 +275,11 @@ function saveNew(name) {
     if (!mine?.ready) throw new Error('This terrain isn\'t ready yet.');
     const level = Number($('water').value);
     const notes = map ? '' : $('notes').value, tags = map ? '' : $('tags').value;
-    let next = await saver.run(() => api.createMap(name || mine.name, level, mine.source));
+    let next = await saver.run(() => api.createMap(name || mine.name, level, mine.sent));
     if (notes || tags) next = await saver.run(() => api.setDetails(next.id, { notes, tags: tags.split(',') }));
     importer.close();
     unsent.clear();
+    if (map) areas = null;
     map = null;
     $('name').value = '';
     show(next, mine.heights);
@@ -230,7 +294,7 @@ async function ensureSaved() {
 async function use() {
   if (!map) return ensureSaved();
   const mine = draft, id = map.id;
-  const next = await saver.run(() => api.replaceMap(id, revs.get(id), mine.source));
+  const next = await saver.run(() => api.replaceMap(id, revs.get(id), mine.sent));
   if (map?.id !== id) return;
   importer.close();
   request?.abort();
@@ -421,6 +485,7 @@ $('compare').addEventListener('submit', async (e) => {
     comparing = change;
     view.setMap(after, map.size);
     view.compare(change, scale);
+    showAreas();
     $('comparison-text').textContent = `From ${names[0]} to ${names[1]}`;
     const more = Math.max(raised.most, lowered.most) > scale ? ' or more' : '';
     $('most-lowered').textContent = `Lowered ${scale} m${more}`;
@@ -441,6 +506,7 @@ function stopComparing() {
   $('comparison').hidden = true;
   view.compare(null);
   view.setMap(kept, map.size);
+  showAreas();
   showButtons();
   describe(map.size);
 }
@@ -561,7 +627,13 @@ function choose(tab) {
     $(t.getAttribute('aria-controls')).hidden = !on;
   }
   if (tab.id === 'tab-files') showLoss();
-  sculptor?.use(tab.id === 'tab-sculpt');
+  if (!view) return;
+  const chosen = { 'tab-sculpt': sculptor, 'tab-select': selector }[tab.id];
+  generator.setSliding(false);
+  for (const tool of [sculptor, selector]) if (tool !== chosen) tool.use(false);
+  chosen?.use(true);
+  filling = chosen === selector;
+  showAreas();
 }
 for (const [i, t] of tabs.entries()) {
   t.addEventListener('click', () => choose(t));
@@ -595,8 +667,8 @@ act('new-map', async () => {
 });
 
 addEventListener('keydown', (e) => {
-  if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open) return;
-  if (sculptor.key(e)) return e.preventDefault();
+  if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open || $('seeds').open) return;
+  if (sculptor.key(e) || selector.key(e)) return e.preventDefault();
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const key = e.key.toLowerCase();
   if (key === 'z') undo(e.shiftKey);
@@ -626,9 +698,11 @@ function follow() {
   if (q.has('map')) return open(q.get('map'));
   const p = {};
   if (q.has('kind')) p.kind = q.get('kind');
-  for (const k of ['size', 'seed', 'min', 'max', 'feature', 'roughness']) {
+  for (const k of ['size', 'seed', 'min', 'max', 'feature', 'roughness', 'east', 'north']) {
     if (q.has(k) && Number.isFinite(Number(q.get(k)))) p[k] = Number(q.get(k));
   }
+  const c = (q.get('curve') ?? '').split(',').map(Number);
+  if (c.length === 4 && c.every((v, i) => v >= (c[i - 1] ?? 0) && v <= 1)) p.curve = c;
   start(p);
 }
 
@@ -642,7 +716,9 @@ try {
 if (view) {
   window.terrainView = view; // for the browser tests
   for (const o of document.querySelectorAll('select[name=size] option')) o.disabled = o.value > view.maxTexture;
-  sculptor = new Sculptor({ view, begin: beginStroke, finish: finishStroke, say: status });
+  sculptor = new Sculptor({ view, begin: beginStroke, finish: finishStroke, areas: () => areas, say: status });
+  selector = new Selector({ view, begin: beginStroke, areas: theAreas, changed: areasChanged, say: status });
+  generator.attach(view);
   addEventListener('hashchange', follow);
   follow();
 }

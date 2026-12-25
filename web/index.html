@@ -26,11 +26,17 @@
   <nav id="tabs" role="tablist" aria-label="Tools">
     <button type="button" role="tab" id="tab-generate" aria-controls="generate" aria-selected="true">Generate</button>
     <button type="button" role="tab" id="tab-sculpt" aria-controls="sculpt" aria-selected="false" tabindex="-1">Sculpt</button>
+    <button type="button" role="tab" id="tab-select" aria-controls="select" aria-selected="false" tabindex="-1">Select</button>
     <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="false" tabindex="-1">Files</button>
     <button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="false" tabindex="-1">Details</button>
   </nav>
 
   <form id="generate" class="tab" role="tabpanel" aria-labelledby="tab-generate" autocomplete="off">
+    <div class="pair">
+      <select name="preset" aria-label="Preset"></select>
+      <button type="button" id="save-preset">Save…</button>
+      <button type="button" id="delete-preset" hidden>Delete</button>
+    </div>
     <fieldset class="choices">
       <legend>Terrain</legend>
       <label><input type="radio" name="kind" value="hills" checked>Hills</label>
@@ -46,16 +52,83 @@
         <button type="button" id="shuffle">New seed</button>
       </span>
     </div>
+    <button type="button" id="see-seeds" class="shaped">See nine seeds at once…</button>
     <label class="row shaped">Lowest point <span class="unit"><input name="min" type="number" min="-100" max="4000" step="any" required> m</span></label>
     <label class="row"><span id="max-label">Highest point</span> <span class="unit"><input name="max" type="number" min="-100" max="4000" step="any" required> m</span></label>
     <label class="slider shaped">Feature size <output name="featureOut"></output>
       <input name="feature" type="range" min="4" max="13" step="any"></label>
     <label class="slider shaped">Roughness <output name="roughnessOut"></output>
       <input name="roughness" type="range" min="0" max="1" step="0.01"></label>
+    <details class="shaped">
+      <summary>Height curve</summary>
+      <div id="curve">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 100 100 0"/><polyline id="curve-line"/></svg>
+        <input type="range" name="curve0" aria-label="Lowland" min="0" max="1" step="0.01">
+        <input type="range" name="curve1" aria-label="Lower slopes" min="0" max="1" step="0.01">
+        <input type="range" name="curve2" aria-label="Upper slopes" min="0" max="1" step="0.01">
+        <input type="range" name="curve3" aria-label="Highland" min="0" max="1" step="0.01">
+      </div>
+      <p class="hint">Left is the lowest ground and right the peaks. Pull the left side down for more lowland, or lift the right side for a high plateau.</p>
+      <button type="button" id="straighten">Straighten</button>
+    </details>
+    <details class="shaped">
+      <summary>Slide the land</summary>
+      <label class="row">Moved east <span class="unit"><input name="east" type="number" min="-1000000" max="1000000" step="1" value="0" required> m</span></label>
+      <label class="row">Moved north <span class="unit"><input name="north" type="number" min="-1000000" max="1000000" step="1" value="0" required> m</span></label>
+      <div class="pair">
+        <button type="button" id="slide" class="pick" aria-pressed="false">Slide with the mouse</button>
+        <button type="button" id="centre">Back to the start</button>
+      </div>
+    </details>
     <p class="hint" id="generate-hint">Change a setting to see new terrain. Your map stays as it is until you choose to use it.</p>
   </form>
 
+  <form id="select" class="tab" role="tabpanel" aria-labelledby="tab-select" autocomplete="off" hidden>
+    <fieldset class="choices">
+      <legend>Drag to select</legend>
+      <label><input type="radio" name="tool" value="box" checked>Rectangle</label>
+      <label><input type="radio" name="tool" value="circle">Circle</label>
+      <label><input type="radio" name="tool" value="lasso">Lasso</label>
+      <label><input type="radio" name="tool" value="paint">Paint</label>
+    </fieldset>
+    <label class="slider" id="paint-size">Size <output name="sizeOut"></output>
+      <input name="size" type="range" min="1" max="10" step="any" value="5"></label>
+    <label class="row">Then <select name="mode">
+      <option value="replace">start a new selection</option>
+      <option value="add">add to it (Shift)</option>
+      <option value="subtract">take away from it (Ctrl)</option>
+      <option value="overlap">keep where both overlap</option>
+    </select></label>
+    <p class="note" id="selected-size" role="status"></p>
+    <div class="pair">
+      <button type="button" id="select-all">Everything</button>
+      <button type="button" id="invert">Invert</button>
+      <button type="button" id="deselect">Nothing</button>
+    </div>
+    <h2>By height and steepness</h2>
+    <div class="row">Height <span class="unit"><input name="low" type="number" step="any" aria-label="Lowest height" placeholder="any"> to
+      <input name="high" type="number" step="any" aria-label="Highest height" placeholder="any"> m</span></div>
+    <div class="row">Steepness <span class="unit"><input name="gentle" type="number" min="0" max="90" step="any" aria-label="Gentlest" placeholder="any"> to
+      <input name="steep" type="number" min="0" max="90" step="any" aria-label="Steepest" placeholder="any"> °</span></div>
+    <div class="pair">
+      <button>Select it</button>
+      <button type="button" id="under-water">All under water</button>
+    </div>
+    <h2>Protect</h2>
+    <p class="note" id="protected-size" role="status"></p>
+    <div class="pair">
+      <button type="button" id="protect">Protect selection</button>
+      <button type="button" id="unprotect">Release selection</button>
+    </div>
+    <div class="pair">
+      <button type="button" id="select-protected">Select protected</button>
+      <button type="button" id="unprotect-all">Release all</button>
+    </div>
+    <p class="hint">While something is selected, brushes and new terrain can stay inside it. Nothing changes protected ground except undoing.</p>
+  </form>
+
   <form id="sculpt" class="tab" role="tabpanel" aria-labelledby="tab-sculpt" autocomplete="off" hidden>
+    <div class="note" id="limits" hidden><span id="limits-text"></span> <button type="button" id="limits-off">Select nothing</button></div>
     <fieldset class="choices three">
       <legend>Brush</legend>
       <label title="1"><input type="radio" name="brush" value="raise" checked>Raise</label>
@@ -239,8 +312,13 @@
     <button type="button" id="reset">Reset view</button>
     <svg id="compass" viewBox="-20 -20 40 40" role="img" aria-label="Compass"><g><path d="M0-10 4 6 0 3-4 6z"/><text y="-12">N</text></g></svg>
   </div>
+  <svg id="path" hidden><polygon class="under"/><polygon/></svg>
   <div id="proposal" hidden>
     <p id="proposal-text"></p>
+    <div id="placing">
+    <label class="check" id="within-row"><input id="within" type="checkbox" checked> Only the selected area</label>
+    <label id="blend-row" class="unit">Blend over <input id="blend" type="number" min="0" max="1000" step="1" value="20"> m</label>
+    </div>
     <button type="button" id="use" class="primary">Use this terrain</button>
     <button type="button" id="save-new">Save as a new map</button>
     <button type="button" id="cancel">Cancel</button>
@@ -257,6 +335,16 @@
   <p id="status" role="status"></p>
   <div id="drop" hidden>Drop to import</div>
 </main>
+
+<dialog id="seeds" aria-labelledby="seeds-title">
+  <header>
+    <h1 id="seeds-title">Pick a seed</h1>
+    <span class="space"></span>
+    <button type="button" id="more-seeds">Nine more</button>
+    <button type="button" id="close-seeds">Close</button>
+  </header>
+  <ul id="seed-list"></ul>
+</dialog>
 
 <dialog id="library" aria-labelledby="library-title">
   <header>

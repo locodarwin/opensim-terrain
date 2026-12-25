@@ -63,13 +63,13 @@ under the same numbers.
 | M03 | Files in and out | **Built.** `.r32`, `.raw`, `.ter`, images and TIFF both ways, fitting and turning uploads |
 | M04 | Sculpting | **Built.** Raise, lower, smooth, flatten, roughen, limits, snapping, lasting undo |
 | M05 | More brushes | **Built.** Ramp, erode, terrace, clone, restore, stamps, comparing snapshots |
-| M06 | Areas and generator control | Selections, protected areas, presets, a gallery of seeds, height curve |
+| M06 | Areas and generator control | **Built.** Selections, protected areas, presets, a gallery of seeds, height curve |
 | M07 | More landforms | Archipelago, canyons, mesas, volcano, dunes, coastline, lagoon, valley, sketch to terrain |
 | M08 | Natural processes | Rain erosion, rivers, beaches, terraces |
 | M09 | Paths, water and building areas | Layers, then roads, rivers, lakes, building pads, ridges, cliffs, harbours |
 | M10 | Bigger exchanges | OAR archives, real-world elevation, 3D models, map pictures |
 
-How the first five were checked:
+How the first six were checked:
 
 - Files load into real OpenSim 0.9.3.0 regions the right way round. `.r32` comes
   back from `terrain save` identical; `.ter` and `.raw` within their precision.

@@ -148,6 +148,7 @@ export class Stroke {
   // some kinds, target: the height to flatten to; rise: the height of a step;
   // from: [metres east, north, up] to what is cloned; past: the heights to
   // restore; stamp: what shapeStamp gives. Strength and soft run from 0 to 1.
+  // With shut, ground whose value in areas it marks is left alone.
   // loose is scratch space as big as the map, needed only with snap. first is
   // a copy of the heights, needed to terrace, clone, ramp and stamp.
   constructor(heights, size, brush, loose, first) {
@@ -192,7 +193,7 @@ export class Stroke {
   // as [x, y, width, height], or null.
   dab(x, y, seconds) {
     const { size, heights, work, brush, first } = this;
-    const { kind, radius, strength, soft, square, snap } = brush;
+    const { kind, radius, strength, soft, square, snap, areas, shut } = brush;
     const x0 = Math.max(0, Math.ceil(x - radius)), x1 = Math.min(size, Math.floor(x + radius) + 1);
     const y0 = Math.max(0, Math.ceil(y - radius)), y1 = Math.min(size, Math.floor(y + radius) + 1);
     if (x0 >= x1 || y0 >= y1) return null;
@@ -209,6 +210,8 @@ export class Stroke {
     if (kind === 'erode') {
       const reach = Math.max(1, Math.min(4, Math.round(radius / 40)));
       this.owed += Math.min(80000, w * (y1 - y0) * 3 / (reach * reach)) * strength * seconds;
+      // More rain makes a frame slower, and a slower frame asks for more rain.
+      this.owed = Math.min(this.owed, 60000 / (2 * reach + 1) ** 2);
       const drops = Math.floor(this.owed);
       this.owed -= drops;
       rain(block, w, y1 - y0, drops, reach, (i, j) => distance(i + x0 - x, j + y0 - y) < 1);
@@ -225,7 +228,7 @@ export class Stroke {
     for (let j = y0; j < y1; j++) {
       for (let i = x0; i < x1; i++) {
         const d = distance(i - x, j - y);
-        if (d > 1) continue;
+        if (d > 1 || (shut && shut[areas[j * size + i]])) continue;
         const weight = d > edge ? fade((1 - d) / soft) : 1;
         const at = j * size + i, was = work[at];
         let h;
@@ -257,7 +260,7 @@ export class Stroke {
   // new height at a place. Only tiles in the box count. Gives the block that
   // changed, or null.
   shape([west, south, east, north], covers, f) {
-    const { size, heights, first, brush } = this, across = size / TILE;
+    const { size, heights, first, brush } = this, { areas, shut } = brush, across = size / TILE;
     const low = Math.max(LOWEST, brush.low ?? LOWEST), high = Math.min(HIGHEST, brush.high ?? HIGHEST);
     const old = this.shaped, now = this.shaped = new Set();
     const box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -274,7 +277,7 @@ export class Stroke {
         this.touch(x0, y0, x0 + TILE, y0 + TILE);
         for (let y = y0; y < y0 + TILE; y++) {
           for (let x = x0; x < x0 + TILE; x++) {
-            const at = y * size + x, was = first[at], wanted = f(x, y, was);
+            const at = y * size + x, was = first[at], wanted = shut && shut[areas[at]] ? was : f(x, y, was);
             let h = was;
             if (wanted !== was) {
               h = limit(wanted, was, low, high);

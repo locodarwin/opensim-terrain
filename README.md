@@ -5,11 +5,15 @@ look around it in 3D, and download a file that loads straight into a region.
 
 - Hills, mountains, islands and flat ground at every region size OpenSim
   supports: 256 to 4096 m, in steps of 256.
+- Presets, your own too, a page of nine seeds to pick from, a height curve, and
+  sliding the land about to choose which part you get.
 - Brushes to raise, lower, smooth, flatten, roughen, erode and terrace the ground,
   lay ramps, copy ground from elsewhere on the map and paint back an earlier
   version. Undo survives closing the page.
 - Stamps: a hill, crater, mesa or volcano, or your own from an image or a piece
   of a map.
+- Select part of a map by shape, height or steepness, to sculpt or generate only
+  there, and protect ground that nothing should change.
 - A library of saved maps with notes, tags, snapshots and a 30-day trash. Two
   versions of a map can be compared, with the changes in colour.
 - Imports `.r32`, `.raw`, `.r16`, `.ter`, `.png`, `.jpg` and `.tif`, including
@@ -71,7 +75,8 @@ by how much. Images are for other tools: OpenSim reads them with only 256 levels
 ## Back up your maps
 
 Copy the data folder. Each map is a folder in it, with its heights as a plain
-`.r32` file. Your own stamps are in it too. "Export project" saves one map, with its notes and snapshots, as a
+`.r32` file. Your own stamps and presets are
+in it too. "Export project" saves one map, with its notes and snapshots, as a
 file that another copy of the app can import.
 
 Only one copy of the app can use a data folder at a time.

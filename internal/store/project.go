@@ -26,6 +26,7 @@ type project struct {
 	Created   time.Time       `json:"created"`
 	Generated *terrain.Params `json:"generated,omitempty"`
 	Snapshots []Snapshot      `json:"snapshots"`
+	Areas     Areas           `json:"areas"`
 }
 
 const projectFormat = "opensim-terrain project"
@@ -40,11 +41,11 @@ func (s *Store) Export(id string, w io.Writer) error {
 		}
 		e := json.NewEncoder(f)
 		e.SetIndent("", "  ")
-		err = e.Encode(project{projectFormat, 1, m.Name, m.Notes, m.Tags, m.Size, m.Water, m.Created, m.Generated, m.Snapshots})
+		err = e.Encode(project{projectFormat, 1, m.Name, m.Notes, m.Tags, m.Size, m.Water, m.Created, m.Generated, m.Snapshots, m.Areas})
 		if err != nil {
 			return err
 		}
-		for _, name := range m.files() {
+		for _, name := range append(m.files(), m.Areas.files()...) {
 			f, err := z.Create(filepath.ToSlash(name))
 			if err != nil {
 				return err
@@ -88,7 +89,7 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 		return nil, bad("the project is damaged")
 	}
 	m := &Map{Name: CleanName(p.Name), Notes: p.Notes, Tags: cleanTags(p.Tags), Size: p.Size, Water: p.Water,
-		Created: p.Created, Updated: time.Now().UTC(), Rev: 1, Generated: p.Generated}
+		Created: p.Created, Updated: time.Now().UTC(), Rev: 1, Generated: p.Generated, Areas: p.Areas}
 	if m.Generated != nil {
 		g := *m.Generated
 		g.Step = 1
@@ -112,6 +113,22 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 			}
 			err = writeFile(filepath.Join(dir, filepath.FromSlash(name)), func(w io.Writer) error {
 				return copyHeights(w, in, p.Size)
+			})
+			in.Close()
+			if err != nil {
+				return err
+			}
+		}
+		for _, name := range m.Areas.files() {
+			in, err := z.Open(name)
+			if err != nil {
+				return bad("the project is damaged: %s is missing", name)
+			}
+			err = writeFile(filepath.Join(dir, name), func(w io.Writer) error {
+				if _, err := io.CopyN(w, in, int64(terrain.AreaBytes(p.Size))); err != nil {
+					return bad("the project is damaged: %s is cut short", name)
+				}
+				return nil
 			})
 			in.Close()
 			if err != nil {

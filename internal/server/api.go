@@ -45,6 +45,12 @@ func (s *server) routes(mux *http.ServeMux) {
 		"POST /api/uploads":                          s.upload,
 		"POST /api/uploads/{id}":                     s.readUpload,
 		"DELETE /api/uploads/{id}":                   s.dropUpload,
+		"GET /api/maps/{id}/areas/{kind}":            s.area,
+		"PUT /api/maps/{id}/areas/{kind}":            s.setArea,
+		"GET /api/thumb.png":                         s.sample,
+		"GET /api/presets":                           s.listPresets,
+		"POST /api/presets":                          s.addPreset,
+		"DELETE /api/presets/{id}":                   s.deletePreset,
 		"GET /api/stamps":                            s.listStamps,
 		"POST /api/stamps":                           s.addStamp,
 		"GET /api/stamps/{id}":                       s.stamp,
@@ -73,7 +79,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		return // the browser went away
 	case errors.As(err, &bad), errors.As(err, &worse):
 		code = http.StatusBadRequest
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoStamp):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoStamp), errors.Is(err, store.ErrNoPreset):
 		code = http.StatusNotFound
 	case errors.Is(err, store.ErrConflict):
 		code = http.StatusConflict
@@ -117,13 +123,14 @@ type mapView struct {
 	Rev       int              `json:"rev"`
 	Generated *terrain.Params  `json:"generated,omitempty"`
 	Snapshots []store.Snapshot `json:"snapshots"`
+	Areas     store.Areas      `json:"areas"`
 	Undo      string           `json:"undo"` // what undoing would take back; empty for nothing
 	Redo      string           `json:"redo"`
 }
 
 func view(m *store.Map) mapView {
 	v := mapView{ID: m.ID, Name: m.Name, Notes: m.Notes, Tags: m.Tags, Size: m.Size, Water: m.Water,
-		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots}
+		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots, Areas: m.Areas}
 	if m.Done > 0 {
 		v.Undo = m.History[m.Done-1].Label
 	}
@@ -199,6 +206,15 @@ type source struct {
 	Upload   string          `json:"upload"`
 	Fit      *format.Fit     `json:"fit"`
 	Snapshot string          `json:"snapshot"`
+	Into     *into           `json:"into"`
+}
+
+// into says to lay the terrain into a map instead of replacing all of it.
+// Protected ground stays as it is.
+type into struct {
+	Map    string  `json:"map"`
+	Within bool    `json:"within"` // only in the selected area
+	Blend  float64 `json:"blend"`  // metres to fade in over
 }
 
 type made struct {
@@ -210,6 +226,50 @@ type made struct {
 
 // make produces the terrain a source describes. The caller has entered.
 func (s *server) make(ctx context.Context, src source, mapID string, step int) (*made, error) {
+	t, err := s.raw(ctx, src, mapID, step)
+	if err != nil || src.Into == nil {
+		return t, err
+	}
+	in := *src.Into
+	if !(in.Blend >= 0 && in.Blend <= terrain.MaxSize) {
+		return nil, badRequest("the width of the blend is out of range")
+	}
+	m, base, err := s.store.Heights(in.Map, "")
+	if err != nil {
+		return nil, err
+	}
+	step = m.Size / t.heights.W
+	if t.heights.W*step != m.Size {
+		return nil, badRequest("the new terrain is another size than the map")
+	}
+	protected, err := s.store.Area(in.Map, store.Protected)
+	if err != nil {
+		return nil, err
+	}
+	var selected terrain.Area
+	if in.Within {
+		if selected, err = s.store.Area(in.Map, store.Selected); err != nil {
+			return nil, err
+		}
+		if selected == nil {
+			return nil, badRequest("nothing is selected")
+		}
+		t.params = nil // most of the map wasn't made this way
+	}
+	if step > 1 {
+		small := terrain.New(t.heights.W, t.heights.W)
+		for i := range small.Heights {
+			small.Heights[i] = base.At(i%small.W*step, i/small.W*step)
+		}
+		base = small
+	}
+	return t, terrain.Merge(ctx, base, t.heights, step, in.Blend, func(i int) bool {
+		return !protected.Has(i) && (!in.Within || selected.Has(i))
+	})
+}
+
+// raw produces the terrain on its own.
+func (s *server) raw(ctx context.Context, src source, mapID string, step int) (*made, error) {
 	switch {
 	case src.Generate != nil:
 		p := *src.Generate
@@ -342,7 +402,7 @@ func (s *server) heights(w http.ResponseWriter, r *http.Request) error {
 func (s *server) thumb(w http.ResponseWriter, r *http.Request) error {
 	var b bytes.Buffer
 	err := s.store.ViewHeights(r.PathValue("id"), "", func(m *store.Map, f *os.File) error {
-		img, err := thumbnail(f, m.Size, m.Water)
+		img, err := mapThumbnail(f, m.Size, m.Water)
 		if err != nil {
 			return err
 		}

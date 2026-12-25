@@ -23,6 +23,13 @@ type Params struct {
 	Max       float64 `json:"max"`
 	Feature   float64 `json:"feature"`   // distance between large features, in metres
 	Roughness float64 `json:"roughness"` // 0 is smooth, 1 is rugged
+	// East and North move the window that the map looks through, in metres.
+	East  float64 `json:"east,omitempty"`
+	North float64 `json:"north,omitempty"`
+	// Curve reshapes the heights: how far up the ground at a fifth, two fifths
+	// and so on of the way from Min to Max ends up, from 0 to 1. Empty changes
+	// nothing.
+	Curve []float64 `json:"curve,omitempty"`
 	// Step samples every Step metres for a quick preview. 1 is the full map.
 	Step int `json:"-"`
 }
@@ -45,6 +52,19 @@ func (p Params) Check() error {
 	if !(p.Roughness >= 0 && p.Roughness <= 1) {
 		return errors.New("roughness must be from 0 to 1")
 	}
+	if !(math.Abs(p.East) <= 1e6 && math.Abs(p.North) <= 1e6) {
+		return errors.New("the map can be moved up to 1000 km")
+	}
+	if n := len(p.Curve); n != 0 && n != CurvePoints {
+		return fmt.Errorf("a height curve needs %d points", CurvePoints)
+	}
+	last := 0.0
+	for _, v := range p.Curve {
+		if !(v >= last && v <= 1) {
+			return errors.New("a height curve has to rise from 0 to 1")
+		}
+		last = v
+	}
 	if p.Step < 1 || p.Step > 16 || p.Step&(p.Step-1) != 0 {
 		return errors.New("step must be 1, 2, 4, 8 or 16")
 	}
@@ -66,7 +86,7 @@ func Generate(ctx context.Context, p Params) (*Map, error) {
 	}
 	err := m.eachRow(ctx, func(y int, row []float32) {
 		for x := range row {
-			row[x] = float32(shape(float64(x*p.Step), float64(y*p.Step)))
+			row[x] = float32(shape(float64(x*p.Step)+p.East, float64(y*p.Step)+p.North))
 		}
 	})
 	if err != nil {
@@ -76,12 +96,16 @@ func Generate(ctx context.Context, p Params) (*Map, error) {
 	lo, hi := m.Range()
 	scale := 0.0
 	if hi > lo {
-		scale = (p.Max - p.Min) / float64(hi-lo)
+		scale = 1 / float64(hi-lo)
+	}
+	bend := func(v float64) float64 { return v }
+	if len(p.Curve) > 0 {
+		bend = curve(p.Curve)
 	}
 	low, high := float32(p.Min), float32(p.Max)
 	err = m.eachRow(ctx, func(_ int, row []float32) {
 		for x, h := range row {
-			row[x] = max(low, min(high, float32(p.Min+float64(h-lo)*scale)))
+			row[x] = max(low, min(high, float32(p.Min+(p.Max-p.Min)*bend(float64(h-lo)*scale))))
 		}
 	})
 	return m, err

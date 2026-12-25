@@ -10,9 +10,8 @@ import (
 
 const thumbSize = 256
 
-// thumbnail draws a map from above, north at the top, lit from the north-west.
-// It reads only the rows it needs.
-func thumbnail(r io.ReaderAt, size int, water float64) (image.Image, error) {
+// mapThumbnail draws a saved map. It reads only the rows it needs.
+func mapThumbnail(r io.ReaderAt, size int, water float64) (image.Image, error) {
 	step := size / thumbSize
 	row := make([]byte, size*4)
 	// One extra row and column, repeated, to measure slopes at the edges.
@@ -26,6 +25,14 @@ func thumbnail(r io.ReaderAt, size int, water float64) (image.Image, error) {
 			h[y*n+x] = float64(math.Float32frombits(binary.LittleEndian.Uint32(row[min(x*step, size-1)*4:])))
 		}
 	}
+	return thumbnail(h, thumbSize, float64(step), water), nil
+}
+
+// thumbnail draws a map from above, north at the top, lit from the north-west.
+// h has one more row and column than the picture, to measure slopes with; its
+// heights are step metres apart.
+func thumbnail(h []float64, side int, step, water float64) image.Image {
+	n := side + 1
 	mix := func(a, b [3]float64, t float64) [3]float64 {
 		t = max(0, min(1, t))
 		for i := range a {
@@ -33,11 +40,11 @@ func thumbnail(r io.ReaderAt, size int, water float64) (image.Image, error) {
 		}
 		return a
 	}
-	img := image.NewRGBA(image.Rect(0, 0, thumbSize, thumbSize))
-	for y := range thumbSize {
-		for x := range thumbSize {
+	img := image.NewRGBA(image.Rect(0, 0, side, side))
+	for y := range side {
+		for x := range side {
 			here := h[y*n+x]
-			dx, dy := (here-h[y*n+x+1])/float64(step), (here-h[(y+1)*n+x])/float64(step)
+			dx, dy := (here-h[y*n+x+1])/step, (here-h[(y+1)*n+x])/step
 			up := 1 / math.Sqrt(dx*dx+dy*dy+1)
 			sun := max(0, (-0.55*dx+0.45*dy+0.62)*up)
 			above := here - water
@@ -51,8 +58,8 @@ func thumbnail(r io.ReaderAt, size int, water float64) (image.Image, error) {
 				light = 0.75 + 0.35*sun
 			}
 			px := func(v float64) uint8 { return uint8(max(0, min(255, v*light))) }
-			img.SetRGBA(x, thumbSize-1-y, color.RGBA{px(c[0]), px(c[1]), px(c[2]), 255})
+			img.SetRGBA(x, side-1-y, color.RGBA{px(c[0]), px(c[1]), px(c[2]), 255})
 		}
 	}
-	return img, nil
+	return img
 }

@@ -50,6 +50,8 @@ const fragmentShader = /* glsl */`
   uniform vec3 mark;  // a second outline: east, north, radius
   uniform highp sampler2D change; // metres raised or lowered, for comparing
   uniform float scale; // metres of change with the strongest colour; 0 when not comparing
+  uniform highp sampler2D areas; // for each metre, 1 if selected plus 2 if protected
+  uniform int marks; // how to show them: 0 not at all, 1 by outline, 2 filled in
   in vec2 ground;
   out vec4 color;
   float speckle(vec2 p) { // cheap variation so slopes don't look painted
@@ -57,6 +59,9 @@ const fragmentShader = /* glsl */`
     f = f * f * (3.0 - 2.0 * f);
     #define H(o) fract(sin(dot(i + o, vec2(127.1, 311.7))) * 43758.5453)
     return mix(mix(H(vec2(0, 0)), H(vec2(1, 0)), f.x), mix(H(vec2(0, 1)), H(vec2(1, 1)), f.x), f.y);
+  }
+  int areaAt(vec2 p) {
+    return int(texelFetch(areas, clamp(ivec2(p + 0.5), ivec2(0), textureSize(areas, 0) - 1), 0).r * 255.0 + 0.5);
   }
   void main() {
     // Measure the slope over at least one pixel, so distant ground doesn't shimmer.
@@ -85,6 +90,16 @@ const fragmentShader = /* glsl */`
     float sun = max(dot(n, normalize(vec3(-0.62, -0.32, 0.72))), 0.0);
     vec3 light = vec3(1.0, 0.95, 0.86) * sun * 0.78 + mix(vec3(0.27, 0.26, 0.26), vec3(0.30, 0.34, 0.39), n.z);
     c *= c * light * light;
+    if (marks > 0) {
+      int a = areaAt(ground);
+      float w = max(0.5, length(fwidth(ground)));
+      int around = (a ^ areaAt(ground + vec2(w, 0))) | (a ^ areaAt(ground - vec2(w, 0))) | (a ^ areaAt(ground + vec2(0, w))) | (a ^ areaAt(ground - vec2(0, w)));
+      float dash = mod(gl_FragCoord.x + gl_FragCoord.y, 12.0);
+      if ((a & 2) != 0 && dash < 2.5) c = mix(c, vec3(0.86, 0.13, 0.10), marks == 2 ? 0.75 : 0.4);
+      if (marks == 2 && (a & 1) != 0) c = mix(c, vec3(1.0, 0.80, 0.16), 0.38);
+      if ((around & 2) != 0) c = vec3(0.86, 0.13, 0.10);
+      if ((around & 1) != 0) c = dash < 6.0 ? vec3(1.0, 0.92, 0.45) : vec3(0.12);
+    }
     if (brush.z > 0.0) {
       vec2 q = (ground - brush.xy) / brush.z;
       q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q;
@@ -151,6 +166,8 @@ export class TerrainView {
       mark: { value: new THREE.Vector3() },
       change: { value: null },
       scale: { value: 0 },
+      areas: { value: null },
+      marks: { value: 0 },
       eye: { value: new THREE.Vector3() },
     };
     this.ground = new THREE.Mesh(this.tiles, new THREE.ShaderMaterial({
@@ -232,22 +249,25 @@ export class TerrainView {
   // Sends part of the heights to the graphics card after they were altered.
   changed(x, y, w, h) {
     const texture = this.renderer.properties.get(this.uniforms.heights.value).__webglTexture;
-    if (texture) {
-      const gl = this.renderer.getContext();
-      this.renderer.state.bindTexture(gl.TEXTURE_2D, texture);
-      // Three.js sets these three for each of its own uploads, but not the ones after.
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, this.size);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl.FLOAT, this.heights);
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-    }
+    if (texture) this.upload(texture, this.size, x, y, w, h, 'FLOAT', this.heights);
     this.redraw();
+  }
+
+  // Replaces a block of a texture with one value for each metre.
+  upload(texture, size, x, y, w, h, type, data) {
+    const gl = this.renderer.getContext();
+    this.renderer.state.bindTexture(gl.TEXTURE_2D, texture);
+    // Three.js sets these three for each of its own uploads, but not the ones after.
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, size);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl[type], data);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
   }
 
   // Colours the ground by how it changed, up to scale metres. Null stops it.
@@ -257,6 +277,50 @@ export class TerrainView {
     this.uniforms.scale.value = change ? scale : 0;
     this.sea.visible = !change && this.ground.visible;
     this.redraw();
+  }
+
+  // Shows which ground is selected and protected, from an Areas. Null stops it.
+  // filled colours it in; otherwise only its outline shows.
+  setAreas(areas, filled) {
+    const { uniforms } = this;
+    if (uniforms.areas.value?.image.data !== areas?.data) {
+      uniforms.areas.value?.dispose();
+      uniforms.areas.value = null;
+      if (areas) {
+        uniforms.areas.value = new THREE.DataTexture(areas.data, areas.size, areas.size, THREE.RedFormat, THREE.UnsignedByteType);
+        this.areasChanged();
+      }
+    }
+    uniforms.marks.value = !areas ? 0 : filled ? 2 : 1;
+    this.redraw();
+  }
+
+  // Sends areas to the graphics card after they were altered: all, or a block.
+  areasChanged(x, y, w, h) {
+    const t = this.uniforms.areas.value;
+    if (!t) return;
+    const texture = this.renderer.properties.get(t).__webglTexture;
+    if (x === undefined || !texture) t.needsUpdate = true;
+    else this.upload(texture, t.image.width, x, y, w, h, 'UNSIGNED_BYTE', t.image.data);
+    this.redraw();
+  }
+
+  get water() { return this.uniforms.water.value; }
+
+  // Where a place on the ground is on the canvas, as [x, y], or null if it is
+  // behind the camera. Places beside the map count as level with its edge.
+  onScreen(east, north) {
+    const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
+    const p = new THREE.Vector3(east, this.heightAt(east, north), -north).applyMatrix4(this.camera.matrixWorldInverse);
+    if (p.z > -this.camera.near) return null;
+    p.applyMatrix4(this.camera.projectionMatrix);
+    return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h];
+  }
+
+  // Where the line of sight through a point on the canvas reaches a height.
+  planeAt(x, y, level) {
+    const { from, along } = this.ray(x, y), t = (level - from[2]) / along[2];
+    return t > 0 && t < this.size * 20 ? [from[0] + along[0] * t, from[1] + along[1] * t, level] : null;
   }
 
   // Where a point on the canvas shows ground, as [east, north, up], or null.

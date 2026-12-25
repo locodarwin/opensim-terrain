@@ -45,6 +45,14 @@ export const upload = (file) => json('POST', `api/uploads?${query({ name: file.n
 export const readUpload = (id, kind, width) => json('POST', `api/uploads/${id}`, { kind, width });
 export const dropUpload = (id) => send('DELETE', `api/uploads/${id}`).catch(() => {});
 
+export const listPresets = () => json('GET', 'api/presets');
+export const addPreset = (preset) => json('POST', 'api/presets', preset);
+export const deletePreset = (id) => send('DELETE', `api/presets/${id}`);
+export const sampleURL = (params) => `api/thumb.png?${query(params)}`;
+
+export const setArea = (id, kind, bits) => json('PUT', `${at(id)}/areas/${kind}`, bits);
+export const area = async (id, kind) => new Uint8Array(await (await send('GET', `${at(id)}/areas/${kind}`)).arrayBuffer());
+
 export const listStamps = () => json('GET', 'api/stamps');
 export const addStamp = (file, name, data) => json('POST', `api/stamps?${query({ file, name })}`, data);
 export const deleteStamp = (id) => send('DELETE', `api/stamps/${id}`);

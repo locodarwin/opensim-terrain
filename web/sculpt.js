@@ -13,9 +13,9 @@ const LOOK_BACK = [...SHAPED, 'terrace', 'clone']; // work from the ground befor
 
 export class Sculptor {
   // begin() says whether a stroke may start. finish(label, stroke) saves one.
-  // say(text, bad) shows a message.
-  constructor({ view, begin, finish, say }) {
-    Object.assign(this, { view, begin, finish, say });
+  // areas() gives the map's areas, or null. say(text, bad) shows a message.
+  constructor({ view, begin, finish, areas, say }) {
+    Object.assign(this, { view, begin, finish, areas, say });
     this.canvas = view.renderer.domElement;
     this.form = $('sculpt');
     this.field = this.form.elements;
@@ -287,7 +287,7 @@ export class Sculptor {
       if (this.first?.length !== view.heights.length) this.first = new Float32Array(view.heights.length);
       this.first.set(view.heights);
     }
-    const extra = {};
+    const areas = this.areas(), extra = { areas: areas?.data, shut: areas?.shut() };
     if (kind === 'flatten') extra.target = this.number('target') ?? at[2];
     if (kind === 'terrace') extra.rise = this.number('rise');
     if (kind === 'restore') extra.past = this.past.heights;

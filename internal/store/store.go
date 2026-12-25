@@ -5,7 +5,9 @@
 //	maps/<id>/heights.r32     the map as it is now
 //	maps/<id>/snapshots/*.r32 named copies
 //	maps/<id>/history/*       one file per undo step: the tiles before and after
+//	maps/<id>/*.bits          the areas that are selected and protected
 //	stamps/<id>.json, .r32    shapes to press into any map
+//	presets/<id>.json         settings for generating terrain
 //	tmp/                      work in progress, emptied at start
 package store
 
@@ -43,6 +45,7 @@ const (
 var (
 	ErrNotFound = errors.New("there is no such map")
 	ErrNoStamp  = errors.New("there is no such stamp")
+	ErrNoPreset = errors.New("there is no such preset")
 	ErrConflict = errors.New("this map was changed somewhere else, perhaps in another tab; reload the page to see it")
 )
 
@@ -67,6 +70,7 @@ type Map struct {
 	Rev       int             `json:"rev"`                 // goes up with every change to the heights
 	Generated *terrain.Params `json:"generated,omitempty"` // the settings last used to generate it
 	Snapshots []Snapshot      `json:"snapshots"`
+	Areas     Areas           `json:"areas"`
 	History   []Step          `json:"history"`
 	Done      int             `json:"done"` // how many of History are in effect; the rest can be redone
 	NextStep  int             `json:"nextStep"`
@@ -114,7 +118,7 @@ func Open(dir string) (*Store, error) {
 	if err := os.RemoveAll(tmp); err != nil {
 		return nil, err
 	}
-	for _, d := range []string{filepath.Join(dir, "maps"), filepath.Join(dir, "stamps"), tmp} {
+	for _, d := range []string{filepath.Join(dir, "maps"), filepath.Join(dir, "stamps"), filepath.Join(dir, "presets"), tmp} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
@@ -431,7 +435,7 @@ func (s *Store) Duplicate(id string) (*Map, error) {
 		c.Rev, c.Done, c.NextStep, c.Last = 1, 0, 0, nil
 		var err error
 		out, err = s.add(&c, func(dir string) error {
-			for _, f := range m.files() {
+			for _, f := range append(m.files(), m.Areas.files()...) {
 				if err := copyFile(filepath.Join(dir, f), s.path(id, f)); err != nil {
 					return err
 				}
@@ -577,6 +581,9 @@ func (s *Store) commit(m *Map, rev int, label string, after *Patch) error {
 	defer file.Close()
 	before, err := readPatch(file, m.Size, after.Tiles)
 	if err != nil {
+		return err
+	}
+	if err := s.protect(m, before, after); err != nil {
 		return err
 	}
 	dropSame(before, after)

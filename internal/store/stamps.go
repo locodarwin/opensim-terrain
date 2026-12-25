@@ -33,43 +33,54 @@ func (s *Store) AddStamp(name string, side int, height float64, values []float32
 	if err := writeFile(s.stampPath(st.ID, ".r32"), m.WriteR32); err != nil {
 		return nil, err
 	}
-	b, err := json.Marshal(st)
-	if err != nil {
-		return nil, err
-	}
 	// Written last: a stamp exists once its details do.
-	return st, writeFile(s.stampPath(st.ID, ".json"), func(w io.Writer) error {
-		_, err := w.Write(b)
-		return err
-	})
+	return st, writeRecord(s.stampPath(st.ID, ".json"), st)
 }
 
 // Stamps lists the saved stamps, oldest first.
 func (s *Store) Stamps() ([]*Stamp, error) {
-	files, err := os.ReadDir(filepath.Join(s.dir, "stamps"))
+	stamps, err := records(filepath.Join(s.dir, "stamps"), func(st *Stamp, id string) { st.ID = id })
+	slices.SortStableFunc(stamps, func(a, b *Stamp) int { return a.Created.Compare(b.Created) })
+	return stamps, err
+}
+
+// records reads every .json file in a folder. One that can't be read is left
+// out, with a line in the log.
+func records[T any](dir string, name func(v *T, id string)) ([]*T, error) {
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	stamps := []*Stamp{}
+	out := []*T{}
 	for _, f := range files {
 		id, ok := strings.CutSuffix(f.Name(), ".json")
 		if !ok || !validID.MatchString(id) {
 			continue
 		}
-		b, err := os.ReadFile(s.stampPath(id, ".json"))
-		st := &Stamp{}
+		b, err := os.ReadFile(filepath.Join(dir, f.Name()))
+		v := new(T)
 		if err == nil {
-			err = json.Unmarshal(b, st)
+			err = json.Unmarshal(b, v)
 		}
 		if err != nil {
-			log.Printf("stamp %s: %v", id, err)
+			log.Printf("%s: %v", filepath.Join(dir, f.Name()), err)
 			continue
 		}
-		st.ID = id
-		stamps = append(stamps, st)
+		name(v, id)
+		out = append(out, v)
 	}
-	slices.SortStableFunc(stamps, func(a, b *Stamp) int { return a.Created.Compare(b.Created) })
-	return stamps, nil
+	return out, nil
+}
+
+func writeRecord(name string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return writeFile(name, func(w io.Writer) error {
+		_, err := w.Write(b)
+		return err
+	})
 }
 
 // OpenStamp opens a stamp's values.
