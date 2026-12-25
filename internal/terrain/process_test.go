@@ -32,6 +32,10 @@ var usualProcess = map[string]Process{
 	"rivers":   {Kind: "rivers", Count: 6, Width: 16, Depth: 3, Flood: true},
 	"beaches":  {Kind: "beaches", Width: 24},
 	"terraces": {Kind: "terraces", Height: 8, Strength: 1},
+	"heights":  {Kind: "heights", Range: true, Low: 5, High: 60},
+	"smooth":   {Kind: "smooth", Width: 30, Strength: 0.8},
+	"roughen":  {Kind: "roughen", Width: 60, Height: 6, Seed: 3},
+	"edges":    {Kind: "edges", Width: 100, Depth: 10, Sides: "nesw", Strength: 0.5, Seed: 3},
 }
 
 func TestProcessesWorkAtEverySize(t *testing.T) {
@@ -219,6 +223,8 @@ func TestBadProcessesAreRefused(t *testing.T) {
 		{Kind: "lava"}, {Kind: "rain", Strength: 2, Scale: 2}, {Kind: "rain", Strength: 1, Scale: 3}, {Kind: "rain", Strength: math.NaN(), Scale: 2},
 		{Kind: "rivers", Count: 0, Width: 10, Depth: 3}, {Kind: "rivers", Count: 3, Width: 1e9, Depth: 3}, {Kind: "beaches"},
 		{Kind: "terraces", Strength: 1}, {Kind: "terraces", Strength: 1, Height: 5, Water: -5},
+		{Kind: "heights", Raise: math.Inf(1)}, {Kind: "heights", Range: true, Low: 9, High: 3}, {Kind: "smooth"}, {Kind: "roughen", Height: 1},
+		{Kind: "edges", Width: 100, Depth: 5}, {Kind: "edges", Width: 100, Depth: 5, Sides: "nx"}, {Kind: "combine", Mode: "x"},
 	} {
 		if p.Check() == nil {
 			t.Errorf("%+v was accepted", p)

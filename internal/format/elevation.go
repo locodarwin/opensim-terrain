@@ -87,7 +87,7 @@ func (e *Elevation) finish(f io.ReaderAt) error {
 	}
 	e.MiddleEast /= float64((len(o) - voids) * e.OverviewW)
 	e.MiddleNorth /= float64((len(o) - voids) * e.OverviewH)
-	fillVoids(e.Overview, e.OverviewW, e.OverviewH)
+	terrain.FillVoids(e.Overview, e.OverviewW, e.OverviewH)
 	return nil
 }
 
@@ -120,14 +120,14 @@ func (e *Elevation) Fit(ctx context.Context, f io.ReaderAt, a Area, step int) (*
 	north := float64(e.H)*e.North - south - a.Across // from the top
 	apart := a.Across / float64(n)                   // real metres from one height to the next
 	stride := max(1, int(apart/max(e.East, e.North)))
-	line := func(from, pitch float64, samples int) (first, count int, taps []tap) {
+	line := func(from, pitch float64, samples int) (first, count int, taps []terrain.Tap) {
 		scale := apart / pitch
 		start := from/pitch + scale/2 - 0.5 // in samples; both are in the middle of their piece of ground
 		first = max(0, int(start-scale)-2)
 		last := min(samples, int(math.Ceil(start+float64(n)*scale+scale))+3)
 		count = max(1, (last-first)/stride)
 		s := float64(stride)
-		return first, count, spread(count, n, (start-float64(first)-(s-1)/2)/s, scale/s)
+		return first, count, terrain.Spread(count, n, (start-float64(first)-(s-1)/2)/s, scale/s)
 	}
 	x0, w, across := line(west, e.East, e.W)
 	y0, h, down := line(north, e.North, e.H)
@@ -138,10 +138,10 @@ func (e *Elevation) Fit(ctx context.Context, f io.ReaderAt, a Area, step int) (*
 	if err != nil {
 		return nil, 0, err
 	}
-	if !fillVoids(piece, w, h) {
+	if !terrain.FillVoids(piece, w, h) {
 		return nil, 0, errors.New("there is no data in this area")
 	}
-	heights, err := resample(ctx, w, across, down, h, func(x, y int) float32 { return piece[y*w+x] })
+	heights, err := terrain.Resample(ctx, w, across, down, h, func(x, y int) float32 { return piece[y*w+x] })
 	if err != nil {
 		return nil, 0, err
 	}
@@ -169,51 +169,6 @@ func (e *Elevation) Fit(ctx context.Context, f io.ReaderAt, a Area, step int) (*
 		err = terrain.SeaFloor(ctx, out, a.Base, step)
 	}
 	return out, limited, err
-}
-
-// fillVoids gives places without data heights that lead smoothly from those
-// around them. It is false if there is no data at all.
-func fillVoids(h []float32, w, high int) bool {
-	voids := 0
-	for _, v := range h {
-		if v != v {
-			voids++
-		}
-	}
-	if voids == 0 {
-		return true
-	}
-	if voids == len(h) {
-		return false
-	}
-	// Average what there is into half the size, fill that, and take from it.
-	hw, hh := (w+1)/2, (high+1)/2
-	half := make([]float32, hw*hh)
-	for y := range hh {
-		for x := range hw {
-			var sum, n float32
-			for j := y * 2; j < min(high, y*2+2); j++ {
-				for i := x * 2; i < min(w, x*2+2); i++ {
-					if v := h[j*w+i]; v == v {
-						sum, n = sum+v, n+1
-					}
-				}
-			}
-			half[y*hw+x] = sum / n // none gives NaN
-		}
-	}
-	fillVoids(half, hw, hh)
-	for i, v := range h {
-		if v == v {
-			continue
-		}
-		fx, fy := max(0, float32(i%w)/2-0.25), max(0, float32(i/w)/2-0.25)
-		x, y := int(fx), int(fy)
-		x1, y1 := min(x+1, hw-1), min(y+1, hh-1)
-		fx, fy = fx-float32(x), fy-float32(y)
-		h[i] = (half[y*hw+x]*(1-fx)+half[y*hw+x1]*fx)*(1-fy) + (half[y1*hw+x]*(1-fx)+half[y1*hw+x1]*fx)*fy
-	}
-	return true
 }
 
 // blocks makes a window function from one that gives single samples.

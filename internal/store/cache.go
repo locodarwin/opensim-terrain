@@ -16,8 +16,9 @@ type cache struct {
 }
 
 type cached struct {
-	key string
-	m   *terrain.Map
+	key  string
+	v    any
+	size int // bytes
 }
 
 const (
@@ -25,20 +26,26 @@ const (
 	cacheTime = 3 * time.Minute
 )
 
-func (c *cache) get(key string) *terrain.Map {
+func (c *cache) get(key string) any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, e := range c.maps {
 		if e.key == key {
 			c.maps = append(append(c.maps[:i:i], c.maps[i+1:]...), e)
 			c.wait()
-			return e.m
+			return e.v
 		}
 	}
 	return nil
 }
 
-func (c *cache) put(key string, m *terrain.Map) {
+// terrain gets a map that was put in, nil if it is gone.
+func (c *cache) terrain(key string) *terrain.Map {
+	m, _ := c.get(key).(*terrain.Map)
+	return m
+}
+
+func (c *cache) put(key string, v any, size int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, e := range c.maps {
@@ -46,10 +53,10 @@ func (c *cache) put(key string, m *terrain.Map) {
 			return
 		}
 	}
-	c.maps = append(c.maps, cached{key, m})
+	c.maps = append(c.maps, cached{key, v, size})
 	total := 0
 	for i := len(c.maps) - 1; i >= 0; i-- {
-		if total += 4 * len(c.maps[i].m.Heights); total > maxCached {
+		if total += c.maps[i].size; total > maxCached {
 			c.maps = append([]cached(nil), c.maps[i+1:]...)
 			break
 		}

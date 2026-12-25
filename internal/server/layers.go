@@ -19,6 +19,17 @@ type layerChange struct {
 	Hidden  *bool            `json:"hidden"`
 	To      *int             `json:"to"`
 	Name    *string          `json:"name"`
+	Lift    bool             `json:"lift"`  // take the selected ground up, to be moved
+	Paste   string           `json:"paste"` // a piece of ground that was copied
+	At      terrain.Point    `json:"at"`    // where to put its middle
+	Turn    *turn            `json:"turn"`
+}
+
+// turn turns or mirrors the whole map.
+type turn struct {
+	Turn   int  `json:"turn"` // quarters, clockwise
+	FlipEW bool `json:"flipEW"`
+	FlipNS bool `json:"flipNS"`
 }
 
 // apply gives the name of the undo step, and the layer that was drawn.
@@ -45,10 +56,35 @@ func (c layerChange) apply(t *store.Stack) (label, drawn string, err error) {
 		label = "moving " + label
 	case c.Name != nil:
 		label, err = "renaming "+store.CleanName(*c.Name), t.Rename(c.ID, *c.Name)
+	case c.Lift:
+		label = "moving ground"
+		drawn, err = t.Lift()
+	case c.Paste != "":
+		label = "pasting ground"
+		drawn, err = t.Paste(c.Paste, c.At)
+	case c.Turn != nil:
+		label = "turning the map"
+		if c.Turn.FlipEW || c.Turn.FlipNS {
+			label = "flipping the map"
+		}
+		err = t.Place(terrain.Placement{Size: t.Size(), Turn: c.Turn.Turn, FlipEW: c.Turn.FlipEW, FlipNS: c.Turn.FlipNS}, 0)
 	default:
 		err = badRequest("the request doesn't say what to change")
 	}
 	return label, drawn, err
+}
+
+// copyGround keeps the selected ground for pasting.
+func (s *server) copyGround(w http.ResponseWriter, r *http.Request) error {
+	if !s.enter(r) {
+		return nil
+	}
+	defer s.leave()
+	c, err := s.store.Copy(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return sendJSON(w, c)
 }
 
 // changeLayers draws, moves, hides or deletes a layer. The answer says which

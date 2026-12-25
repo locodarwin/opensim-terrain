@@ -27,6 +27,7 @@ type project struct {
 	Generated *terrain.Params `json:"generated,omitempty"`
 	Snapshots []Snapshot      `json:"snapshots"`
 	Areas     Areas           `json:"areas"`
+	Views     []View          `json:"views,omitempty"`
 	Layers    []Layer         `json:"layers"`
 }
 
@@ -45,7 +46,7 @@ func (s *Store) Export(id string, w io.Writer) error {
 		}
 		e := json.NewEncoder(f)
 		e.SetIndent("", "  ")
-		err = e.Encode(project{projectFormat, 1, m.Name, m.Notes, m.Tags, m.Size, m.Water, m.Created, m.Generated, m.Snapshots, m.Areas, m.Layers})
+		err = e.Encode(project{projectFormat, 1, m.Name, m.Notes, m.Tags, m.Size, m.Water, m.Created, m.Generated, m.Snapshots, m.Areas, m.Views, m.Layers})
 		if err != nil {
 			return err
 		}
@@ -104,6 +105,9 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*Map, error) {
 		if g.Check() != nil {
 			m.Generated = nil
 		}
+	}
+	if m.Views, err = checkViews(p.Views); err != nil {
+		return nil, err
 	}
 	if len(m.Layers) == 0 { // from an older version
 		m.Layers = []Layer{{ID: newID(), Kind: Ground, Name: groundName(m.Generated), From: m.Generated}}

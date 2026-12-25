@@ -11,6 +11,8 @@ import { TILE as SAVED } from './api.js';
 import { meet } from './brush.js';
 
 const MAX_TILES = 4096;
+const WIDE = 50, NARROW = 3; // degrees the camera sees: in 3D, and from straight above
+const CLOSER = Math.tan(NARROW * Math.PI / 360) / Math.tan(WIDE * Math.PI / 360);
 
 const heightLookup = /* glsl */`
   uniform highp sampler2D heights;
@@ -51,6 +53,11 @@ const fragmentShader = /* glsl */`
   uniform highp sampler2D change; // metres raised or lowered, for comparing
   uniform float scale; // metres of change with the strongest colour; 0 when not comparing
   uniform highp sampler2D areas; // for each metre, 1 if selected plus 2 if protected
+  uniform int tint;       // 0 as it would look, 1 by height, 2 by steepness
+  uniform vec2 span;      // the lowest and highest place
+  uniform float contours; // metres from one to the next; 0 for none
+  uniform vec3 grids;     // which to draw: 256, 16 and 4 m
+  uniform vec2 steep;     // degrees that are too steep to build on and to walk; 0 for neither
   uniform int marks; // how to show them: 0 not at all, 1 by outline, 2 filled in
   in vec2 ground;
   out vec4 color;
@@ -63,6 +70,16 @@ const fragmentShader = /* glsl */`
   int areaAt(vec2 p) {
     return int(texelFetch(areas, clamp(ivec2(p + 0.5), ivec2(0), textureSize(areas, 0) - 1), 0).r * 255.0 + 0.5);
   }
+  // How much of a pixel is on a line, where lines are at whole values of v.
+  float lineAt(float v, float width) {
+    float f = fwidth(v);
+    if (f < 1e-6) return 0.0;
+    return (1.0 - smoothstep(width - 0.5, width + 0.5, abs(fract(v - 0.5) - 0.5) / f)) * (1.0 - smoothstep(0.15, 0.4, f));
+  }
+  float gridAt(float every, float width) {
+    return max(lineAt(ground.x / every, width), lineAt(ground.y / every, width));
+  }
+  vec3 ramp(vec3 a, vec3 b, vec3 c, float t) { return t < 0.5 ? mix(a, b, t * 2.0) : mix(b, c, t * 2.0 - 1.0); }
   void main() {
     // Measure the slope over at least one pixel, so distant ground doesn't shimmer.
     float e = max(texel, 0.5 * length(fwidth(ground)));
@@ -81,6 +98,14 @@ const fragmentShader = /* glsl */`
     c = mix(vec3(0.74, 0.67, 0.48), c, smoothstep(1.0, 3.5, above + vary * 2.0));
     c *= mix(1.0, 0.45, smoothstep(0.0, -25.0, above));
 
+    float degreesUp = degrees(acos(clamp(n.z, 0.0, 1.0)));
+    if (tint == 1) {
+      c = above < 0.0 ? ramp(vec3(0.875, 0.910, 0.933), vec3(0.318, 0.612, 0.929), vec3(0.055, 0.239, 0.494), clamp(above / min(-0.01, span.x - water), 0.0, 1.0))
+        : ramp(vec3(0.953, 0.925, 0.875), vec3(0.867, 0.506, 0.212), vec3(0.341, 0.125, 0.039), clamp(above / max(0.01, span.y - water), 0.0, 1.0));
+    } else if (tint == 2) {
+      c = ramp(vec3(0.969, 0.918, 0.851), vec3(0.867, 0.506, 0.212), vec3(0.341, 0.125, 0.039), clamp(degreesUp / 60.0, 0.0, 1.0));
+    }
+
     if (scale > 0.0) {
       float d = lookUp(change, ground);
       c = vec3(0.62);
@@ -89,7 +114,19 @@ const fragmentShader = /* glsl */`
 
     float sun = max(dot(n, normalize(vec3(-0.62, -0.32, 0.72))), 0.0);
     vec3 light = vec3(1.0, 0.95, 0.86) * sun * 0.78 + mix(vec3(0.27, 0.26, 0.26), vec3(0.30, 0.34, 0.39), n.z);
+    if (tint > 0) light = mix(light, vec3(1.0), 0.72); // the colours have to match the key
     c *= c * light * light;
+    if (steep.x > 0.0 && above >= 0.0 && degreesUp > min(steep.x, steep.y)) {
+      c = mix(min(c, vec3(0.35)), degreesUp > steep.y ? vec3(0.72, 0.045, 0.047) : vec3(0.965, 0.45, 0.007), 0.62);
+    }
+    if (contours > 0.0) {
+      float v = heightAt(ground) / contours;
+      float l = max(lineAt(v, 0.6) * 0.55, lineAt(v / 5.0, 1.1) * 0.8); // every fifth is stronger
+      c = mix(c, tint > 0 ? vec3(0.05) : vec3(0.02), l);
+    }
+    if (grids.z > 0.0) c = mix(c, vec3(1.0), 0.28 * gridAt(4.0, 0.5));
+    if (grids.y > 0.0) c = mix(c, vec3(1.0), 0.5 * gridAt(16.0, 0.6));
+    if (grids.x > 0.0) c = mix(c, vec3(1.0, 0.83, 0.12), 0.95 * gridAt(256.0, 1.2));
     if (marks > 0) {
       int a = areaAt(ground);
       float w = max(0.5, length(fwidth(ground)));
@@ -128,12 +165,14 @@ function floats(values, side) {
 }
 
 export class TerrainView {
-  constructor(canvas, onTurn = () => {}) {
+  // onTurn(angle) hears of every frame. onGround() hears when the ground or the
+  // water is different.
+  constructor(canvas, onTurn = () => {}, onGround = () => {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.maxTexture = this.renderer.capabilities.maxTextureSize;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xb9cbd8);
-    this.camera = new THREE.PerspectiveCamera(50, 1, 1, 30000);
+    this.camera = new THREE.PerspectiveCamera(WIDE, 1, 1, 30000);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
@@ -143,6 +182,8 @@ export class TerrainView {
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.addEventListener('change', () => this.redraw());
     this.onTurn = onTurn;
+    this.onGround = onGround;
+    this.top = false;
     this.size = 0;
     this.high = 0;
 
@@ -168,6 +209,11 @@ export class TerrainView {
       scale: { value: 0 },
       areas: { value: null },
       marks: { value: 0 },
+      tint: { value: 0 },
+      span: { value: new THREE.Vector2(0, 1) },
+      contours: { value: 0 },
+      grids: { value: new THREE.Vector3() },
+      steep: { value: new THREE.Vector2() },
       eye: { value: new THREE.Vector3() },
     };
     this.ground = new THREE.Mesh(this.tiles, new THREE.ShaderMaterial({
@@ -208,13 +254,12 @@ export class TerrainView {
     this.uniforms.size.value = size;
     this.uniforms.texel.value = texel;
     this.ground.visible = true;
-    this.sea.visible = !this.uniforms.scale.value; // it would tint the colours
+    this.showSea();
     this.sea.scale.set(size, 1, size);
     this.sea.position.x = size / 2;
     this.sea.position.z = -size / 2;
     if (size !== this.size) {
       this.size = size;
-      this.controls.maxDistance = size * 4;
       this.resetCamera();
     }
     this.redraw();
@@ -246,6 +291,8 @@ export class TerrainView {
     }
     this.low = Math.min(...this.lows);
     this.high = Math.max(...this.highs);
+    this.uniforms.span.value.set(this.low, this.high);
+    this.onGround();
   }
 
   // Puts a patch's tiles into the map.
@@ -305,7 +352,7 @@ export class TerrainView {
     this.uniforms.change.value?.dispose();
     this.uniforms.change.value = change && floats(change, this.size);
     this.uniforms.scale.value = change ? scale : 0;
-    this.sea.visible = !change && this.ground.visible;
+    this.showSea();
     this.redraw();
   }
 
@@ -350,7 +397,7 @@ export class TerrainView {
   // Where the line of sight through a point on the canvas reaches a height.
   planeAt(x, y, level) {
     const { from, along } = this.ray(x, y), t = (level - from[2]) / along[2];
-    return t > 0 && t < this.size * 20 ? [from[0] + along[0] * t, from[1] + along[1] * t, level] : null;
+    return t > 0 && t < this.size * 20 / (this.top ? CLOSER : 1) ? [from[0] + along[0] * t, from[1] + along[1] * t, level] : null;
   }
 
   // Where a point on the canvas shows ground, as [east, north, up], or null.
@@ -383,7 +430,9 @@ export class TerrainView {
   // While sculpting, the left button is the brush's unless Alt is held.
   setSculpting(on) {
     const { ROTATE, PAN, DOLLY } = THREE.MOUSE;
-    this.controls.mouseButtons = on ? { LEFT: ROTATE, MIDDLE: PAN, RIGHT: ROTATE } : { LEFT: ROTATE, MIDDLE: DOLLY, RIGHT: PAN };
+    this.sculpting = on;
+    this.controls.mouseButtons = this.top ? { LEFT: PAN, MIDDLE: on ? PAN : DOLLY, RIGHT: PAN }
+      : on ? { LEFT: ROTATE, MIDDLE: PAN, RIGHT: ROTATE } : { LEFT: ROTATE, MIDDLE: DOLLY, RIGHT: PAN };
   }
 
   // The line of sight through a point on the canvas, as [east, north, up].
@@ -399,14 +448,97 @@ export class TerrainView {
     // Only the top of the tallest maps is white, however tall they are.
     this.uniforms.snow.value = Math.max(110, 0.62 * (this.high - level));
     this.sea.position.y = level;
+    this.onGround();
+    this.redraw();
+  }
+
+  // Draws lines and colours over the ground.
+  look({ tint, contours, regions, patches, parcels, steep, build, walk }) {
+    const { uniforms: u } = this;
+    u.tint.value = { height: 1, steepness: 2 }[tint] ?? 0;
+    u.contours.value = contours;
+    u.grids.value.set(regions, patches, parcels);
+    u.steep.value.set(steep ? build : 0, steep ? walk : 0);
+    this.showSea();
+    this.redraw();
+  }
+
+  // The sea would tint the colours that mean something.
+  showSea() { this.sea.visible = this.ground.visible && !this.uniforms.scale.value && !this.uniforms.tint.value; }
+
+  // ---- The camera
+
+  // Looks straight down with north at the top, from so far that nothing leans.
+  // The camera can't turn then.
+  setTop(on) {
+    if (on === this.top) return;
+    const { camera, controls } = this, out = camera.position.clone().sub(controls.target);
+    if (on) {
+      this.from = out.clone();
+      out.set(0, out.length() / CLOSER, 0);
+    } else {
+      const was = this.from ?? new THREE.Vector3(0, 0.7, 1.1);
+      out.copy(was).setLength(out.length() * CLOSER);
+    }
+    this.frame(on);
+    camera.position.copy(controls.target).add(out);
+    controls.update();
+    this.redraw();
+  }
+
+  // Sets the limits of a kind of view.
+  frame(top) {
+    const { camera, controls, size } = this, far = top ? 1 / CLOSER : 1;
+    this.top = top;
+    camera.fov = top ? NARROW : WIDE;
+    camera.updateProjectionMatrix();
+    controls.enableRotate = !top;
+    controls.minPolarAngle = 0;
+    controls.maxPolarAngle = top ? 0 : Math.PI * 0.49;
+    controls.minDistance = 5 * far;
+    controls.maxDistance = size * 4 * far;
+    this.setSculpting(this.sculpting);
+  }
+
+  // How many metres east and north fit on screen, from straight above.
+  span() {
+    const { camera, controls } = this, high = 2 * camera.position.distanceTo(controls.target) * Math.tan(camera.fov * Math.PI / 360);
+    return [high * camera.aspect, high];
+  }
+
+  // Moves the camera along, to look at another place.
+  lookAt(east, north) {
+    const { camera, controls } = this, clamp = (v) => Math.min(this.size, Math.max(0, v));
+    const to = new THREE.Vector3(clamp(east), this.heightAt(clamp(east), clamp(north)), -clamp(north)), by = to.sub(controls.target);
+    controls.target.add(by);
+    camera.position.add(by);
+    controls.update();
+    this.redraw();
+  }
+
+  // Where the camera is, for going back to it. Lengths are shares of the map,
+  // so it still fits if the size changes.
+  place() {
+    const { camera: { position: p }, controls: { target: t }, size: s } = this;
+    return { top: this.top, at: [p.x, -p.z, p.y, t.x, -t.z, t.y].map((v) => Number((v / s).toFixed(5))) };
+  }
+
+  go({ top, at }) {
+    const [x, y, z, u, v, w] = at.map((n) => n * this.size);
+    this.frame(Boolean(top));
+    this.camera.position.set(x, z, -y);
+    this.controls.target.set(u, w, -v);
+    this.controls.update();
     this.redraw();
   }
 
   // Looks north from above the southern edge.
   resetCamera() {
     const s = this.size;
+    this.frame(this.top);
     this.controls.target.set(s / 2, this.heightAt(s / 2, s / 2), -s / 2);
-    this.camera.position.set(s / 2, this.controls.target.y + s * 0.7, s * 0.6);
+    if (this.top) this.camera.position.set(s / 2, this.controls.target.y + s * 0.56 / Math.tan(NARROW * Math.PI / 360), -s / 2);
+    else this.camera.position.set(s / 2, this.controls.target.y + s * 0.7, s * 0.6);
     this.controls.update();
     this.redraw();
   }
@@ -444,8 +576,9 @@ export class TerrainView {
     const eye = camera.position;
     // Stay above ground, including outside the map.
     eye.y = Math.max(eye.y, this.heightAt(eye.x, -eye.z) + 2);
-    camera.near = Math.max(0.5, eye.distanceTo(this.controls.target) / 200);
-    camera.far = this.size * 8 + this.high - this.low;
+    const far = eye.distanceTo(this.controls.target);
+    camera.near = this.top ? Math.max(1, (eye.y - this.high) * 0.9) : Math.max(0.5, far / 200);
+    camera.far = this.top ? eye.y - this.low + this.size : this.size * 8 + this.high - this.low;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(
@@ -453,7 +586,7 @@ export class TerrainView {
 
     // Detail depends on the height above the ground under the camera. Using one
     // reference for the whole frame keeps neighbouring tiles in agreement.
-    this.uniforms.eye.value.set(eye.x, -eye.z, eye.y - this.heightAt(eye.x, -eye.z));
+    this.uniforms.eye.value.set(eye.x, -eye.z, (eye.y - this.heightAt(eye.x, -eye.z)) * (this.top ? CLOSER : 1));
     this.tiles.instanceCount = chooseTiles(this.size, this.uniforms.eye.value.toArray(), (x, y, span) => {
       this.box.min.set(x, this.low, -y - span);
       this.box.max.set(x + span, this.high, -y);

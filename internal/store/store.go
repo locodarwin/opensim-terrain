@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -74,11 +75,35 @@ type Map struct {
 	Generated *terrain.Params `json:"generated,omitempty"` // the settings that made the ground
 	Snapshots []Snapshot      `json:"snapshots"`
 	Areas     Areas           `json:"areas"`
+	Views     []View          `json:"views,omitempty"`
 	Layers    []Layer         `json:"layers"` // from the bottom up; never empty
 	History   []Step          `json:"history"`
 	Done      int             `json:"done"` // how many of History are in effect; the rest can be redone
 	NextStep  int             `json:"nextStep"`
 	Last      *lastStep       `json:"last,omitempty"`
+}
+
+// View is a place to look at a map from.
+type View struct {
+	Name string     `json:"name"`
+	Top  bool       `json:"top,omitempty"` // straight down
+	At   [6]float64 `json:"at"`            // the camera, then what it looks at: east, north and up, as shares of the map's side
+}
+
+// checkViews cleans up a list of views.
+func checkViews(views []View) ([]View, error) {
+	if len(views) > 100 {
+		return nil, bad("a map can have up to 100 views")
+	}
+	for i := range views {
+		views[i].Name = CleanName(views[i].Name)
+		for _, v := range views[i].At {
+			if !(math.Abs(v) <= 1000) {
+				return nil, bad("that view is out of range")
+			}
+		}
+	}
+	return views, nil
 }
 
 // Snapshot is a named copy of a map's heights.
@@ -350,6 +375,7 @@ type Details struct {
 	Notes *string   `json:"notes"`
 	Tags  *[]string `json:"tags"`
 	Water *float64  `json:"water"`
+	Views *[]View   `json:"views"`
 }
 
 // SetDetails rewrites a map's details.
@@ -372,6 +398,13 @@ func (s *Store) SetDetails(id string, d Details) (*Map, error) {
 				return bad("the water level must be from 0 to %d", terrain.MaxHeight)
 			}
 			m.Water = *d.Water
+		}
+		if d.Views != nil {
+			views, err := checkViews(*d.Views)
+			if err != nil {
+				return err
+			}
+			m.Views = views
 		}
 		if d.Name != nil || d.Notes != nil || d.Tags != nil {
 			m.Updated = time.Now().UTC()

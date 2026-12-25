@@ -40,6 +40,7 @@ export const duplicateMap = (id) => json('POST', `${at(id)}/duplicate`);
 export const replaceMap = (id, rev, source) => json('POST', `${at(id)}/replace`, { rev, source });
 export const addSnapshot = (id, name) => json('POST', `${at(id)}/snapshots`, { name });
 export const deleteSnapshot = (id, snapshot) => json('DELETE', `${at(id)}/snapshots/${snapshot}`);
+export const copyGround = (id) => json('POST', `${at(id)}/copy`);
 export const loss = (id, format) => json('GET', `${at(id)}/loss?${query({ format })}`);
 export const upload = (file) => json('POST', `api/uploads?${query({ name: file.name })}`, file);
 export const readUpload = (id, how) => json('POST', `api/uploads/${id}`, how);

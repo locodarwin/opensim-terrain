@@ -34,6 +34,8 @@ type Layer struct {
 	File    string           `json:"file,omitempty"`  // ground and terrain: heights; edits: what they add
 	Mask    string           `json:"mask,omitempty"`  // the only places it may change, if not everywhere
 	Blend   float64          `json:"blend,omitempty"` // metres to fade in over from the edge of those
+	With    string           `json:"with,omitempty"`  // the other map that a process combines this one with
+	Piece   string           `json:"piece,omitempty"` // the ground that a feature puts down
 	From    *terrain.Params  `json:"from,omitempty"`  // the settings that made the ground
 	Process *terrain.Process `json:"process,omitempty"`
 	Feature *terrain.Feature `json:"feature,omitempty"`
@@ -47,6 +49,11 @@ const (
 	Process   = "process"
 	Feature   = "feature"
 )
+
+// files lists what a layer keeps in files of its own.
+func (l *Layer) files() []string {
+	return slices.DeleteFunc([]string{l.File, l.Mask, l.With, l.Piece}, func(f string) bool { return f == "" })
+}
 
 const maxLayers = 200
 
@@ -89,7 +96,7 @@ func (s *Store) stack(ctx context.Context, m *Map, step int) (*Stack, error) {
 	t := &Stack{s: s, m: m, ctx: ctx, step: step, layers: slices.Clone(m.Layers), fresh: map[string]any{}}
 	t.first = len(t.layers)
 	key := liveKey(m)
-	if t.live = s.cache.get(key); t.live == nil {
+	if t.live = s.cache.terrain(key); t.live == nil {
 		f, err := os.Open(s.path(m.ID, "heights.r32"))
 		if err != nil {
 			return nil, err
@@ -98,12 +105,15 @@ func (s *Store) stack(ctx context.Context, m *Map, step int) (*Stack, error) {
 		if t.live, err = terrain.ReadR32(f, m.Size); err != nil {
 			return nil, err
 		}
-		s.cache.put(key, t.live)
+		s.cache.put(key, t.live, 4*len(t.live.Heights))
 	}
 	return t, nil
 }
 
 func liveKey(m *Map) string { return fmt.Sprintf("%s at %d", m.ID, m.Rev) }
+
+// Size is how large the map is, in metres.
+func (t *Stack) Size() int { return t.m.Size }
 
 // settle gives the layers that are only in heights.r32 contents of their own,
 // so the list can be changed freely.
@@ -289,6 +299,9 @@ func (t *Stack) Draw(id string, f terrain.Feature) (string, error) {
 		return "", err
 	}
 	if id == "" {
+		if f.Kind == "piece" {
+			return "", bad("copy some ground to paste first")
+		}
 		l := Layer{Kind: Feature, Name: t.nameFor(f.Kind), Feature: &f}
 		if err := t.mask(&l, true); err != nil {
 			return "", err
@@ -304,13 +317,16 @@ func (t *Stack) Draw(id string, f terrain.Feature) (string, error) {
 	if l.Kind != Feature {
 		return "", bad("that layer wasn't drawn")
 	}
+	if (f.Kind == "piece") != (l.Piece != "") {
+		return "", bad("a piece of ground can't become something else")
+	}
 	t.first = i
 	l.Feature, l.Hidden = &f, false
-	return id, t.mask(l, true)
+	return id, t.mask(l, l.Piece == "")
 }
 
 var featureNames = map[string]string{"road": "Road", "river": "River", "channel": "Channel", "lake": "Lake", "harbour": "Harbour",
-	"pad": "Building pad", "ridge": "Ridge", "valley": "Valley", "cliff": "Cliff"}
+	"pad": "Building pad", "ridge": "Ridge", "valley": "Valley", "cliff": "Cliff", "piece": "Pasted ground"}
 
 // nameFor gives a name no other layer has: "Road", then "Road 2".
 func (t *Stack) nameFor(kind string) string {
@@ -467,7 +483,7 @@ func (t *Stack) compose(layers []Layer, keep int) (*terrain.Map, error) {
 	start := 0
 	if t.step == 1 {
 		for i := len(shown); i > 0 && h == nil; i-- {
-			if was := t.s.cache.get(t.key(shown[:i])); was != nil {
+			if was := t.s.cache.terrain(t.key(shown[:i])); was != nil {
 				h, start = was.Clone(), i
 			}
 		}
@@ -478,7 +494,7 @@ func (t *Stack) compose(layers []Layer, keep int) (*terrain.Map, error) {
 			return nil, err
 		}
 		if n := start + i + 1; n == lowest && t.step == 1 && !t.unwritten(shown[:n]) {
-			t.s.cache.put(t.key(shown[:n]), h.Clone())
+			t.s.cache.put(t.key(shown[:n]), h.Clone(), 4*len(h.Heights))
 		}
 	}
 	return h, nil
@@ -495,7 +511,9 @@ func (t *Stack) key(layers []Layer) string {
 }
 
 func (t *Stack) unwritten(layers []Layer) bool {
-	return slices.ContainsFunc(layers, func(l Layer) bool { return t.fresh[l.File] != nil || t.fresh[l.Mask] != nil })
+	return slices.ContainsFunc(layers, func(l Layer) bool {
+		return slices.ContainsFunc(l.files(), func(f string) bool { return t.fresh[f] != nil })
+	})
 }
 
 // apply puts a layer on h, which it may alter. full is h with every height.
@@ -534,14 +552,29 @@ func (t *Stack) apply(h *terrain.Map, l Layer, full *terrain.Map) (*terrain.Map,
 		if full.W != t.m.Size {
 			return h, nil // a rough preview does without the ones in between
 		}
-		if next, err = l.Process.Run(t.ctx, full, t.step); err != nil {
+		p := *l.Process
+		if mask != nil {
+			p.Open = mask.Has
+		}
+		if l.With != "" {
+			if p.With, err = t.heights(l.With); err != nil {
+				return nil, err
+			}
+		}
+		if next, err = p.Run(t.ctx, full, t.step); err != nil {
 			return nil, err
 		}
 	case Feature:
 		if mask != nil {
 			next = h.Clone()
 		}
-		if err := l.Feature.Run(t.ctx, next, t.step); err != nil {
+		f := *l.Feature
+		if l.Piece != "" {
+			if f.Piece, err = t.piece(l.Piece); err != nil {
+				return nil, err
+			}
+		}
+		if err := f.Run(t.ctx, next, t.step); err != nil {
 			return nil, err
 		}
 	}
@@ -733,7 +766,7 @@ func (s *Store) Restack(ctx context.Context, id string, rev int, f func(t *Stack
 		if err := s.record(m, label, before, after, t.layers, size); err != nil {
 			return err
 		}
-		s.cache.put(liveKey(m), h)
+		s.cache.put(liveKey(m), h, 4*len(h.Heights))
 		return nil
 	})
 	return m, after, err
@@ -779,9 +812,9 @@ func (s *Store) CreateFrom(ctx context.Context, id, name string, water float64, 
 func (t *Stack) write(dir string) (int64, error) {
 	size := int64(0)
 	for _, l := range t.layers {
-		for _, file := range []string{l.File, l.Mask} {
+		for _, file := range l.files() {
 			v := t.fresh[file]
-			if file == "" || v == nil {
+			if v == nil {
 				continue
 			}
 			if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -792,6 +825,9 @@ func (t *Stack) write(dir string) (int64, error) {
 				case *terrain.Map:
 					size += int64(4 * len(v.Heights))
 					return v.WriteR32(w)
+				case *terrain.Piece:
+					size += int64(4 * len(v.Heights))
+					return v.Write(w)
 				case *Patch:
 					size += int64(v.Len())
 					return v.Write(w)
@@ -863,8 +899,8 @@ func layerFiles(stacks [][]Layer) []string {
 	var files []string
 	for _, layers := range stacks {
 		for _, l := range layers {
-			for _, f := range []string{l.File, l.Mask} {
-				if f != "" && !slices.Contains(files, f) {
+			for _, f := range l.files() {
+				if !slices.Contains(files, f) {
 					files = append(files, f)
 				}
 			}
@@ -897,6 +933,7 @@ var validFile = map[string]*regexp.Regexp{
 	Terrain:   regexp.MustCompile(`^[0-9a-f]{16}\.r32$`),
 	HandEdits: regexp.MustCompile(`^[0-9a-f]{16}\.edits$`),
 	"mask":    regexp.MustCompile(`^[0-9a-f]{16}\.bits$`),
+	"piece":   regexp.MustCompile(`^[0-9a-f]{16}\.piece$`),
 }
 
 // checkLayers looks over a list of layers that came from outside.
@@ -924,6 +961,8 @@ func checkLayers(layers []Layer) error {
 			!(l.Blend >= 0 && l.Blend <= terrain.MaxSize), l.Mask != "" && !validFile["mask"].MatchString(l.Mask),
 			ok && !(live && l.File == "") && !file.MatchString(l.File), !ok && l.File != "",
 			l.Kind == Process && (l.Process == nil || l.Process.Check() != nil),
+			(l.With != "") != (l.Kind == Process && l.Process.Kind == "combine"), l.With != "" && !validFile[Terrain].MatchString(l.With),
+			(l.Piece != "") != (l.Kind == Feature && l.Feature != nil && l.Feature.Kind == "piece"), l.Piece != "" && !validFile["piece"].MatchString(l.Piece),
 			l.Kind == Feature && (l.Feature == nil || l.Feature.Check() != nil),
 			!ok && l.Kind != Process && l.Kind != Feature:
 			return broken
@@ -940,6 +979,8 @@ func importLayer(w io.Writer, r io.Reader, name string, size int) error {
 		return copyHeights(w, r, size)
 	case ".bits":
 		return copyArea(w, r, name, size)
+	case ".piece":
+		return importPiece(w, r)
 	}
 	p, err := readEdits(r, size)
 	if err != nil {

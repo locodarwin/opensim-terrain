@@ -31,7 +31,11 @@ type Feature struct {
 	Water  float64  `json:"water,omitempty"`  // the map's water level
 	Flood  bool     `json:"flood,omitempty"`  // rivers, lakes: cut down until they hold water
 	Dry    bool     `json:"dry,omitempty"`    // roads: stay above the water
-	Flip   bool     `json:"flip,omitempty"`   // cliffs: high on the right of the line, not the left
+	Flip   bool     `json:"flip,omitempty"`   // cliffs: high on the right of the line, not the left; pieces: mirrored
+	Scale  float64  `json:"scale,omitempty"`  // pieces: how much larger than it was
+	Meet   bool     `json:"meet,omitempty"`   // pieces: raise or lower it to meet the ground at its edge
+
+	Piece *Piece `json:"-"` // what is being put down
 }
 
 const maxPoints = 500
@@ -53,6 +57,7 @@ var features = map[string]struct {
 	"pad":     {points: 1, width: limits{1, 4096}, length: limits{0, 4096}, blend: limits{0, 1000}},
 	"ridge":   {points: 2, width: limits{4, 2000}, height: limits{0.5, 1000}},
 	"valley":  {points: 2, width: limits{4, 2000}, height: limits{0.5, 1000}},
+	"piece":   {points: 1, width: limits{1, 4096}, length: limits{1, 4096}, height: limits{-1000, 1000}, blend: limits{0, 1000}},
 	"cliff":   {points: 2, width: limits{2, 2000}, height: limits{0.5, 1000}, slope: limits{20, 88}},
 }
 
@@ -85,6 +90,9 @@ func (f Feature) Check() error {
 			return fmt.Errorf("the %s of a %s must be from %g to %g", s.name, f.Kind, s.low, s.high)
 		}
 	}
+	if f.Kind == "piece" && !(f.Scale >= 0.1 && f.Scale <= 10) {
+		return errors.New("a piece can be made 10 times smaller or larger")
+	}
 	if !(f.Water >= 0 && f.Water <= MaxHeight) {
 		return errors.New("the water level is out of range")
 	}
@@ -112,6 +120,8 @@ func (f Feature) Run(ctx context.Context, m *Map, step int) error {
 		err = f.basin(ctx, m, step)
 	case "pad":
 		err = f.pad(ctx, m, step)
+	case "piece":
+		err = f.piece(ctx, m, step)
 	case "ridge", "valley":
 		err = f.ridge(ctx, m, step)
 	case "cliff":

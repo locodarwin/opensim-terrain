@@ -37,6 +37,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		"POST /api/maps/{id}/undo":                   s.undo,
 		"POST /api/maps/{id}/replace":                s.replace,
 		"POST /api/maps/{id}/layers":                 s.changeLayers,
+		"POST /api/maps/{id}/copy":                   s.copyGround,
 		"POST /api/maps/{id}/snapshots":              s.snapshot,
 		"DELETE /api/maps/{id}/snapshots/{snapshot}": s.deleteSnapshot,
 		"GET /api/maps/{id}/download":                s.download,
@@ -128,6 +129,7 @@ type mapView struct {
 	Generated *terrain.Params  `json:"generated,omitempty"`
 	Snapshots []store.Snapshot `json:"snapshots"`
 	Areas     store.Areas      `json:"areas"`
+	Views     []store.View     `json:"views"`
 	Layers    []layerView      `json:"layers"` // from the bottom up
 	Undo      string           `json:"undo"`   // what undoing would take back; empty for nothing
 	Redo      string           `json:"redo"`
@@ -145,7 +147,7 @@ type layerView struct {
 
 func view(m *store.Map) mapView {
 	v := mapView{ID: m.ID, Name: m.Name, Notes: m.Notes, Tags: m.Tags, Size: m.Size, Water: m.Water,
-		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots, Areas: m.Areas}
+		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots, Areas: m.Areas, Views: m.Views}
 	for _, l := range m.Layers {
 		v.Layers = append(v.Layers, layerView{l.ID, l.Kind, l.Name, l.Hidden, l.Mask != "", l.Feature})
 	}
@@ -226,15 +228,35 @@ type source struct {
 	Area     *format.Area    `json:"area"` // instead of fit, for a piece of the real world
 	Snapshot string          `json:"snapshot"`
 	Process  *process        `json:"process"`
+	Resize   *resize         `json:"resize"`
 	Into     *into           `json:"into"`
 }
 
 type process struct {
-	Map string `json:"map"`
+	Map   string `json:"map"`
+	Other string `json:"other"` // the map to combine it with
 	terrain.Process
 }
 
-var processLabels = map[string]string{"rain": "Rain erosion", "rivers": "Rivers", "beaches": "Beaches", "terraces": "Terraces"}
+var processLabels = map[string]string{"rain": "Rain erosion", "rivers": "Rivers", "beaches": "Beaches", "terraces": "Terraces",
+	"heights": "New heights", "smooth": "Smoothed", "roughen": "Roughened", "edges": "Lowered edges", "combine": "Combined", "fill": "Filled in"}
+
+// resize puts the land on a map of another size, or slides it across this one.
+type resize struct {
+	Map     string  `json:"map"`
+	Size    int     `json:"size"`
+	Stretch bool    `json:"stretch"`
+	East    float64 `json:"east"` // how far from the middle the land goes
+	North   float64 `json:"north"`
+	Pad     float64 `json:"pad"` // the height of new ground
+}
+
+func (z resize) placement() (terrain.Placement, float32, error) {
+	if !(z.Pad >= terrain.MinHeight && z.Pad <= terrain.MaxHeight) {
+		return terrain.Placement{}, 0, badRequest("the height of the new ground is out of range")
+	}
+	return terrain.Placement{Size: z.Size, Stretch: z.Stretch, East: z.East, North: z.North}, float32(z.Pad), nil
+}
 
 // into says to lay the terrain into a map instead of replacing all of it.
 // Protected ground stays as it is.
@@ -305,6 +327,22 @@ func (s *server) put(ctx context.Context, src source, step int) (change func(*st
 			name, err := l.Snapshot(src.Snapshot)
 			return "Restore " + name, err
 		}, nil, nil
+	case src.Resize != nil:
+		p, pad, err := src.Resize.placement()
+		return func(l *store.Stack) (string, error) { return "moving the land", l.Place(p, pad) }, nil, err
+	case src.Process != nil && src.Process.Kind == "combine":
+		// Read before the first map is locked, or two of these could wait for
+		// each other.
+		other, with, err := s.store.Heights(src.Process.Other, "")
+		if errors.Is(err, store.ErrNotFound) {
+			err = badRequest("choose a map to combine this one with")
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		return func(l *store.Stack) (string, error) {
+			return "combining two maps", l.Combine(src.Process.Process, other, with, in.Within, in.Blend)
+		}, nil, nil
 	case src.Process != nil:
 		name := processLabels[src.Process.Kind]
 		return func(l *store.Stack) (string, error) {
@@ -338,6 +376,14 @@ func (s *server) createMap(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	defer s.leave()
+	if z := body.Source.Resize; z != nil {
+		p, pad, err := z.placement()
+		if err != nil {
+			return err
+		}
+		m, err := s.store.Resize(context.WithoutCancel(r.Context()), z.Map, body.Name, body.Water, p, pad)
+		return sendMap(w, m, err)
+	}
 	if body.Source.Process != nil || body.Source.Into != nil {
 		// A copy of a map with something done to it.
 		return s.createFrom(w, r, body.Name, body.Water, body.Source)
@@ -366,6 +412,9 @@ func (s *server) createFrom(w http.ResponseWriter, r *http.Request, name string,
 func (src source) mapID() string {
 	if src.Process != nil {
 		return src.Process.Map
+	}
+	if src.Resize != nil {
+		return src.Resize.Map
 	}
 	if src.Into != nil {
 		return src.Into.Map
@@ -418,6 +467,17 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request) error {
 	step := max(1, body.Step)
 	if step > 16 || step&(step-1) != 0 {
 		return badRequest("step must be 1, 2, 4, 8 or 16")
+	}
+	if z := body.Source.Resize; z != nil {
+		p, pad, err := z.placement()
+		if err != nil {
+			return err
+		}
+		h, err := s.store.Resized(r.Context(), z.Map, p, pad)
+		if err != nil {
+			return err
+		}
+		return sendHeights(w, r, h.Every(step))
 	}
 	change, t, err := s.put(r.Context(), body.Source, step)
 	if err != nil {

@@ -186,6 +186,59 @@ func TestUploads(t *testing.T) {
 	c.do("POST", "/api/uploads?name=x.png", "\x89PNG broken", 400)
 }
 
+func TestWholeMapTools(t *testing.T) {
+	c := client{t, handler(t, "")}
+	a := c.json("POST", "/api/maps", `{"name":"A","water":20,"source":`+hillsSource+`}`)
+	b := c.json("POST", "/api/maps", `{"name":"B","water":20,"source":{"generate":{"kind":"mountains","size":512,"seed":3,"min":10,"max":90,"feature":128,"roughness":0.5}}}`)
+	was := c.heights(a.ID)
+	path := "/api/maps/" + a.ID
+
+	combine := `{"process":{"map":"` + a.ID + `","kind":"combine","mode":"highest","strength":1,"other":"%s"}}`
+	src := strings.Replace(combine, "%s", b.ID, 1)
+	shown := floats(c.do("POST", "/api/preview", `{"step":1,"source":`+src+`}`, 200).Body.Bytes())
+	a = c.json("POST", path+"/replace", `{"rev":1,"source":`+src+`}`)
+	if !slices.Equal(shown, c.heights(a.ID)) || a.Undo != "combining two maps" || a.Layers[1].Name != "Highest of this and B" {
+		t.Errorf("combined wrongly: %+v", a)
+	}
+	for _, other := range []string{a.ID, "", "../x", "0123456789abcdef"} {
+		c.do("POST", "/api/preview", `{"step":1,"source":`+strings.Replace(combine, "%s", other, 1)+`}`, 400)
+	}
+
+	c.do("POST", path+"/layers", `{"rev":2,"turn":{"flipEW":true}}`, 200)
+	now := c.heights(a.ID)
+	for i, h := range shown {
+		if now[i^255] != h {
+			t.Fatal("it isn't mirrored")
+		}
+	}
+
+	c.do("POST", path+"/copy", nil, 400) // nothing is selected
+	c.do("PUT", path+"/areas/selected", bytes.Repeat([]byte{0xf0}, 256*256/8), 200)
+	var clip store.Clip
+	json.Unmarshal(c.do("POST", path+"/copy", nil, 200).Body.Bytes(), &clip)
+	if clip.W != 252 || clip.H != 256 {
+		t.Errorf("copied %+v", clip)
+	}
+	c.do("POST", "/api/maps/"+b.ID+"/layers", `{"rev":1,"paste":"`+clip.ID+`","at":[256,256]}`, 200)
+	c.do("POST", "/api/maps/"+b.ID+"/layers", `{"rev":2,"paste":"0123456789abcdef","at":[256,256]}`, 400)
+	c.do("POST", path+"/layers", `{"rev":3,"lift":true}`, 200)
+
+	z := `{"resize":{"map":"` + a.ID + `","size":512,"pad":3}}`
+	shown = floats(c.do("POST", "/api/preview", `{"step":1,"source":`+z+`}`, 200).Body.Bytes())
+	big := c.json("POST", "/api/maps", `{"name":"Big","water":20,"source":`+z+`}`)
+	if big.Size != 512 || !slices.Equal(shown, c.heights(big.ID)) || shown[0] != 3 {
+		t.Errorf("resized wrongly: %+v", big)
+	}
+	c.do("POST", "/api/preview", `{"step":1,"source":{"resize":{"map":"`+a.ID+`","size":300}}}`, 400)
+	for range 4 {
+		a = c.json("GET", path, nil)
+		c.do("POST", path+"/undo?rev="+strconv.Itoa(a.Rev), nil, map[bool]int{true: 200, false: 400}[a.Undo != ""])
+	}
+	if !slices.Equal(was, c.heights(a.ID)) {
+		t.Error("undoing it all didn't bring the map back")
+	}
+}
+
 func TestOtherWebsitesCannotChangeMaps(t *testing.T) {
 	h := handler(t, "")
 	r := httptest.NewRequest("POST", "/api/maps", strings.NewReader(`{"name":"A","water":20,"source":`+hillsSource+`}`))

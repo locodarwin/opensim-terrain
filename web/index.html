@@ -123,12 +123,18 @@
   </form>
 
   <form id="shape" class="tab" role="tabpanel" aria-labelledby="tab-shape" autocomplete="off" hidden>
-    <fieldset class="choices">
+    <fieldset class="choices three" id="tools">
       <legend>Work on the whole map</legend>
       <label><input type="radio" name="kind" value="rain">Rain erosion</label>
       <label><input type="radio" name="kind" value="rivers">Rivers</label>
       <label><input type="radio" name="kind" value="beaches">Beaches</label>
       <label><input type="radio" name="kind" value="terraces">Terraces</label>
+      <label><input type="radio" name="kind" value="heights">Heights</label>
+      <label><input type="radio" name="kind" value="smooth">Smooth</label>
+      <label><input type="radio" name="kind" value="roughen">Roughen</label>
+      <label><input type="radio" name="kind" value="edges">Lower edges</label>
+      <label><input type="radio" name="kind" value="combine">Combine</label>
+      <label><input type="radio" name="kind" value="resize">Change size</label>
     </fieldset>
     <p class="hint" id="shape-hint">Pick one to see what it does to your map. Nothing changes until you choose to use it. With an area selected, it can work only there.</p>
     <div class="group" data-kinds="rain">
@@ -160,6 +166,83 @@
         <input name="sharp" type="range" min="10" max="100" step="5" value="100"></label>
       <p class="hint">Terraces start at the water level.</p>
     </div>
+    <div class="group" data-kinds="heights">
+      <select name="how" aria-label="How to change the heights">
+        <option value="raise">Raise or lower by an amount</option>
+        <option value="range">Stretch between two heights</option>
+      </select>
+      <label class="row" data-how="raise">Raise by <span class="unit"><input name="raise" type="number" min="-5000" max="5000" step="any" value="5" required> m</span></label>
+      <p class="hint" data-how="raise">A number below 0 lowers it.</p>
+      <label class="row" data-how="range">Lowest point <span class="unit"><input name="low" type="number" min="-100" max="4000" step="any" value="0" required> m</span></label>
+      <label class="row" data-how="range">Highest point <span class="unit"><input name="high" type="number" min="-100" max="4000" step="any" value="100" required> m</span></label>
+    </div>
+    <div class="group" data-kinds="smooth">
+      <label class="slider">Reach <output name="reachOut"></output>
+        <input name="reach" type="range" min="2" max="100" step="1" value="10"></label>
+      <label class="slider">Strength <output name="evenOut"></output>
+        <input name="even" type="range" min="5" max="100" step="5" value="100"></label>
+      <p class="hint">Evens out anything smaller than the reach, and rounds off what is larger.</p>
+    </div>
+    <div class="group" data-kinds="roughen">
+      <label class="slider">Height of bumps <output name="bumpOut"></output>
+        <input name="bump" type="range" min="0.5" max="50" step="0.5" value="4"></label>
+      <label class="slider">Size of bumps <output name="lumpOut"></output>
+        <input name="lump" type="range" min="4" max="400" step="2" value="60"></label>
+      <button type="button" data-seed>Other bumps</button>
+    </div>
+    <div class="group" data-kinds="edges">
+      <fieldset class="choices four">
+        <legend>Edges to lower into the sea</legend>
+        <label><input type="checkbox" name="side" value="n" checked>North</label>
+        <label><input type="checkbox" name="side" value="e" checked>East</label>
+        <label><input type="checkbox" name="side" value="s" checked>South</label>
+        <label><input type="checkbox" name="side" value="w" checked>West</label>
+      </fieldset>
+      <label class="slider">Slope down over <output name="shelfOut"></output>
+        <input name="shelf" type="range" min="16" max="1024" step="8" value="120"></label>
+      <label class="slider">Under water at the edge <output name="sinkOut"></output>
+        <input name="sink" type="range" min="0" max="60" step="1" value="10"></label>
+      <label class="slider">Bays and headlands <output name="wanderOut"></output>
+        <input name="wander" type="range" min="0" max="100" step="5" value="50"></label>
+      <button type="button" data-seed>Another shoreline</button>
+    </div>
+    <div class="group" data-kinds="combine">
+      <label class="stack">With <select name="other"></select></label>
+      <label class="stack">How <select name="mode">
+        <option value="highest">Keep whichever is higher</option>
+        <option value="lowest">Keep whichever is lower</option>
+        <option value="blend">Blend the two</option>
+        <option value="add">Add its heights to these</option>
+        <option value="subtract">Take its heights away from these</option>
+      </select></label>
+      <label class="slider">How much <output name="shareOut"></output>
+        <input name="share" type="range" min="5" max="100" step="5" value="100"></label>
+      <label class="row" data-mode>Count its heights from <span class="unit"><input name="zero" type="number" min="-100" max="4000" step="any" placeholder="water"> m</span></label>
+      <p class="hint" data-mode>At that height the other map changes nothing. Left empty, it is the water level.</p>
+      <p class="note" id="other-size" hidden></p>
+    </div>
+    <div class="group" data-kinds="resize">
+      <label class="row">New size <select name="newSize"></select></label>
+      <select name="fit" aria-label="What happens to the land">
+        <option value="keep">Keep the land as it is, and add or trim</option>
+        <option value="stretch">Stretch the land to fit</option>
+      </select>
+      <div class="group" data-fit>
+        <label class="row">Move it east <span class="unit"><input name="moveEast" type="number" min="-4096" max="4096" step="1" value="0" required> m</span></label>
+        <label class="row">Move it north <span class="unit"><input name="moveNorth" type="number" min="-4096" max="4096" step="1" value="0" required> m</span></label>
+        <label class="row">New ground at <span class="unit"><input name="pad" type="number" min="-100" max="4000" step="any" value="10" required> m</span></label>
+        <p class="hint">At 0 and 0 the land is in the middle. Numbers below 0 go west and south.</p>
+      </div>
+      <p class="hint" data-stretched>Heights stay the same. The new map's layers become one.</p>
+      <p class="hint" id="resize-hint">Another size is saved as a new map. This one stays as it is.</p>
+    </div>
+    <fieldset class="choices four" id="turning">
+      <legend>Turn or mirror the whole map</legend>
+      <button type="button" data-turn="3" aria-label="Turn left">↺ Left</button>
+      <button type="button" data-turn="1" aria-label="Turn right">↻ Right</button>
+      <button type="button" data-flip="flipEW" aria-label="Mirror, swapping east and west">E ↔ W</button>
+      <button type="button" data-flip="flipNS" aria-label="Mirror, swapping north and south">N ↔ S</button>
+    </fieldset>
   </form>
 
   <form id="draw" class="tab" role="tabpanel" aria-labelledby="tab-draw" autocomplete="off" hidden>
@@ -228,6 +311,13 @@
       <button type="button" id="invert">Invert</button>
       <button type="button" id="deselect">Nothing</button>
     </div>
+    <h2>Move or copy it</h2>
+    <div class="pair">
+      <button type="button" id="lift">Move or turn</button>
+      <button type="button" id="copy-ground">Copy</button>
+      <button type="button" id="paste-ground" disabled>Paste</button>
+    </div>
+    <p class="hint">Paste works in any map. A pasted or moved piece is a layer, so you can change your mind later.</p>
     <h2>By height and steepness</h2>
     <div class="row">Height <span class="unit"><input name="low" type="number" step="any" aria-label="Lowest height" placeholder="any"> to
       <input name="high" type="number" step="any" aria-label="Highest height" placeholder="any"> m</span></div>
@@ -480,9 +570,55 @@
 <main>
   <canvas id="view" aria-label="3D view of the terrain" tabindex="0"></canvas>
   <div id="corner">
+    <button type="button" id="measure" aria-pressed="false" title="Measure (M)">Measure</button>
+    <button type="button" id="top" aria-pressed="false" title="Look straight down (T)">Top view</button>
+    <button type="button" id="look-button" aria-expanded="false" aria-controls="look">View</button>
     <button type="button" id="reset">Reset view</button>
     <svg id="compass" viewBox="-20 -20 40 40" role="img" aria-label="Compass"><g><path d="M0-10 4 6 0 3-4 6z"/><text y="-12">N</text></g></svg>
   </div>
+  <form id="look" aria-label="View" autocomplete="off" hidden>
+    <div class="row"><h2>View</h2> <button type="button" id="look-close">Close</button></div>
+    <label class="row">Colours <select name="tint">
+      <option value="natural">Natural</option>
+      <option value="height">By height</option>
+      <option value="steepness">By steepness</option>
+    </select></label>
+    <div id="tint-height" class="ramp" hidden><i id="tint-ramp"></i><p><span id="tint-low"></span><span id="tint-water"></span><span id="tint-high"></span></p></div>
+    <div id="tint-steep" class="ramp" hidden><i></i><p><span>level</span><span>30°</span><span>60° and over</span></p></div>
+    <label class="row">Contour lines <select name="contours">
+      <option value="0">None</option>
+      <option value="1">Every 1 m</option>
+      <option value="2">Every 2 m</option>
+      <option value="5">Every 5 m</option>
+      <option value="10">Every 10 m</option>
+      <option value="20">Every 20 m</option>
+      <option value="50">Every 50 m</option>
+      <option value="100">Every 100 m</option>
+    </select></label>
+    <fieldset class="plain">
+      <legend>Grid</legend>
+      <label class="check"><input type="checkbox" name="regions"> Region squares, 256 m</label>
+      <label class="check"><input type="checkbox" name="patches"> Terrain patches, 16 m</label>
+      <label class="check"><input type="checkbox" name="parcels"> Parcel squares, 4 m</label>
+      <p class="hint">Zoom in to see the small ones.</p>
+    </fieldset>
+    <label class="check"><input type="checkbox" name="steep"> Mark ground that is too steep</label>
+    <div class="row"><span><i class="key build"></i>To build on, over</span> <span class="unit"><input name="build" type="number" min="1" max="89" step="1" value="10" required aria-label="Too steep to build on, over"> °</span></div>
+    <div class="row"><span><i class="key walk"></i>To walk, over</span> <span class="unit"><input name="walk" type="number" min="1" max="89" step="1" value="45" required aria-label="Too steep to walk, over"> °</span></div>
+    <label class="check"><input type="checkbox" name="minimap" checked> Mini-map</label>
+    <h2>Saved views</h2>
+    <ul id="views"></ul>
+    <div class="pair"><input name="viewName" maxlength="60" placeholder="Name this view" aria-label="Name this view"> <button>Save view</button></div>
+    <h2>This map</h2>
+    <dl id="figures"></dl>
+  </form>
+  <canvas id="minimap" tabindex="0" role="application" aria-label="Mini-map. Arrow keys move the view."></canvas>
+  <section id="measured" aria-label="Measuring" hidden>
+    <p class="hint" id="measure-hint">Drag from one place to another. Drag an end to move it.</p>
+    <dl id="measure-figures" hidden></dl>
+    <div class="plot" hidden><svg id="profile" tabindex="0" role="img" aria-label="The ground along the line, from the side. Arrow keys read off heights."></svg><p id="profile-tip" hidden></p></div>
+  </section>
+  <svg id="ruler" hidden></svg>
   <svg id="lines" hidden></svg>
   <svg id="path" hidden><polygon class="under"/><polygon/></svg>
   <div id="proposal" hidden>
@@ -505,6 +641,7 @@
     <button type="button" id="stop-comparing">Stop comparing</button>
   </div>
   <p id="help">Drag to turn, right-drag to pan, scroll to zoom</p>
+  <p id="here" hidden></p>
   <p id="status" role="status"></p>
   <div id="drop" hidden>Drop to import</div>
 </main>

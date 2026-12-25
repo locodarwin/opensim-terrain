@@ -3,12 +3,14 @@ package terrain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 )
 
 // Processes lists what Process.Kind can be.
-var Processes = []string{"rain", "rivers", "beaches", "terraces"}
+var Processes = []string{"rain", "rivers", "beaches", "terraces", "heights", "smooth", "roughen", "edges", "combine", "fill"}
 
 // Process is something that works on a whole map: weather, water or a new
 // shape. Each kind uses only some of the settings.
@@ -23,6 +25,19 @@ type Process struct {
 	Flood    bool    `json:"flood"`    // rivers: cut low ground down until they hold water
 	Height   float64 `json:"height"`   // terraces: metres from one to the next
 	Cliffs   bool    `json:"cliffs"`   // beaches: leave steep shores as they are
+
+	Raise float64 `json:"raise,omitempty"` // heights: metres to add
+	Range bool    `json:"range,omitempty"` // heights: stretch to go from Low to High instead
+	Low   float64 `json:"low,omitempty"`
+	High  float64 `json:"high,omitempty"`
+	Seed  uint64  `json:"seed,omitempty"`  // roughen, edges
+	Sides string  `json:"sides,omitempty"` // edges: which, of n, e, s and w
+	Mode  string  `json:"mode,omitempty"`  // combine: add, subtract, highest, lowest or blend
+	Level float64 `json:"level,omitempty"` // combine: the height that adds nothing
+
+	// The places it may change, if not everywhere, and the map to combine with.
+	Open func(i int) bool `json:"-"`
+	With *Map             `json:"-"`
 }
 
 // Check reports the first problem with p.
@@ -57,6 +72,35 @@ func (p Process) Check() error {
 		if !in(p.Height, 0.5, 200) || !in(p.Strength, 0, 1) {
 			return errors.New("terraces can be 0.5 to 200 m high")
 		}
+	case "heights":
+		if !in(p.Raise, -5000, 5000) {
+			return errors.New("the ground can be raised or lowered by up to 5000 m")
+		}
+		if p.Range && !(p.Low >= MinHeight && p.High <= MaxHeight && p.Low <= p.High) {
+			return fmt.Errorf("the lowest height must be under the highest, from %d to %d", MinHeight, MaxHeight)
+		}
+	case "smooth":
+		if !in(p.Width, 1, 200) || !in(p.Strength, 0, 1) {
+			return errors.New("smoothing can reach 1 to 200 m")
+		}
+	case "roughen":
+		if !in(p.Height, 0, 500) || !in(p.Width, 2, 2000) {
+			return errors.New("bumps can be up to 500 m high and 2 to 2000 m across")
+		}
+	case "edges":
+		if !in(p.Width, 8, 2048) || !in(p.Depth, 0, 100) || !in(p.Strength, 0, 1) {
+			return errors.New("edges can slope over 8 to 2048 m, to 100 m under the water")
+		}
+		if p.Sides == "" || strings.Trim(p.Sides, "nesw") != "" || len(p.Sides) > 4 {
+			return errors.New("choose which edges to lower")
+		}
+	case "combine":
+		if !slices.Contains([]string{"add", "subtract", "highest", "lowest", "blend"}, p.Mode) {
+			return errors.New("unknown way to combine")
+		}
+		if !in(p.Strength, 0, 1) || !in(p.Level, MinHeight, MaxHeight) {
+			return errors.New("a setting is out of range")
+		}
 	}
 	return nil
 }
@@ -84,6 +128,18 @@ func (p Process) Run(ctx context.Context, base *Map, step int) (*Map, error) {
 		err = p.beaches(ctx, out, step)
 	case "terraces":
 		err = p.terraces(ctx, out)
+	case "heights":
+		err = p.heights(ctx, base, out)
+	case "smooth":
+		err = p.smooth(ctx, base, out, step)
+	case "roughen":
+		err = p.roughen(ctx, out, step)
+	case "edges":
+		err = p.edges(ctx, out, step)
+	case "combine":
+		err = p.combine(ctx, out, step)
+	case "fill":
+		err = p.fill(out, step)
 	}
 	for i, h := range out.Heights {
 		out.Heights[i] = max(MinHeight, min(MaxHeight, h))

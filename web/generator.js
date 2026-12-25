@@ -1,5 +1,6 @@
 // The Generate tab: the settings that make new terrain.
 
+import { help } from './help.js';
 import * as api from './api.js';
 import { Asker } from './asker.js';
 import { make } from './library.js';
@@ -291,7 +292,7 @@ export class Generator {
     $('slide').setAttribute('aria-pressed', on);
     this.view.setSculpting(on);
     this.view.renderer.domElement.style.cursor = on ? 'grab' : '';
-    $('help').textContent = on ? 'Drag to slide the land, right-drag to turn, middle-drag to pan, scroll to zoom'
-      : 'Drag to turn, right-drag to pan, scroll to zoom';
+    help(on ? 'Drag to slide the land, right-drag to turn, middle-drag to pan, scroll to zoom'
+      : 'Drag to turn, right-drag to pan, scroll to zoom');
   }
 }

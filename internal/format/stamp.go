@@ -3,6 +3,8 @@ package format
 import (
 	"context"
 	"errors"
+
+	"github.com/locodarwin/opensim-terrain/internal/terrain"
 )
 
 // maxStamp is the most samples along a stamp's side.
@@ -16,7 +18,7 @@ func (g *Grid) Stamp(ctx context.Context) (values []float32, side int, height fl
 	longest := max(g.W, g.H)
 	side = min(maxStamp, longest)
 	w, h := max(2, g.W*side/longest), max(2, g.H*side/longest)
-	piece, err := stretch(ctx, g.W, g.H, w, h, func(x, y int) float32 { return g.Heights[y*g.W+x] })
+	piece, err := terrain.Stretch(ctx, g.W, g.H, w, h, func(x, y int) float32 { return g.Heights[y*g.W+x] })
 	if err != nil {
 		return nil, 0, 0, err
 	}

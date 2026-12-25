@@ -1,5 +1,6 @@
 // The Select tab: choosing part of the map, and protecting it.
 
+import { help } from './help.js';
 import { SELECTED, PROTECTED, box, circle, loop, like } from './areas.js';
 
 const $ = (id) => document.getElementById(id);
@@ -8,8 +9,9 @@ export class Selector {
   // begin() says whether a selection may start. areas() gives the map's areas,
   // making them if there are none yet. changed(...kinds) hears which kinds to
   // save. say(text, bad) shows a message.
-  constructor({ view, begin, areas, changed, say }) {
-    Object.assign(this, { view, begin, areas, changed, say });
+  // ground takes up, copies or pastes ground: 'lift', 'copy' or 'paste'.
+  constructor({ view, begin, areas, changed, ground, say }) {
+    Object.assign(this, { view, begin, areas, changed, ground, say });
     this.canvas = view.renderer.domElement;
     this.form = $('select');
     this.field = this.form.elements;
@@ -37,6 +39,7 @@ export class Selector {
     act('unprotect-all', [PROTECTED], (a) => a.unprotectAll());
     act('select-protected', [SELECTED], (a) => a.selectProtected());
     act('under-water', [SELECTED], (a) => a.select(like(view.heights, view.size, { high: view.water }), this.mode()));
+    for (const [id, what] of [['lift', 'lift'], ['copy-ground', 'copy'], ['paste-ground', 'paste']]) $(id).addEventListener('click', () => this.ground(what));
     this.labels();
   }
 
@@ -48,7 +51,7 @@ export class Selector {
       return;
     }
     this.view.setSculpting(true);
-    $('help').textContent = 'Drag to select, right-drag to turn, middle-drag to pan, scroll to zoom';
+    help('Drag to select, right-drag to turn, middle-drag to pan, scroll to zoom');
     this.labels();
   }
 
@@ -74,7 +77,7 @@ export class Selector {
     const part = (n) => `${n.toLocaleString()} m², ${n === a.data.length ? 'all of the map' : `${(n / a.data.length * 100).toFixed(n / a.data.length < 0.1 ? 1 : 0)}% of the map`}`;
     $('selected-size').textContent = a?.selected ? `Selected: ${part(a.selected)}` : 'Nothing is selected, so tools work everywhere.';
     $('protected-size').textContent = a?.protected ? `Protected: ${part(a.protected)}` : 'Nothing is protected.';
-    $('deselect').disabled = $('protect').disabled = !a?.selected;
+    $('lift').disabled = $('copy-ground').disabled = $('deselect').disabled = $('protect').disabled = !a?.selected;
     $('unprotect').disabled = !a?.selected || !a.protected;
     $('unprotect-all').disabled = $('select-protected').disabled = !a?.protected;
   }
@@ -218,7 +221,15 @@ export class Selector {
     this.changed(SELECTED);
   }
 
-  key(e) { return this.on && e.key === 'Escape' && this.cancel(); }
+  key(e) {
+    if (!this.on) return false;
+    const what = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && { c: 'copy', v: 'paste' }[e.key.toLowerCase()];
+    if (what && !$(`${what}-ground`).disabled) {
+      this.ground(what);
+      return true;
+    }
+    return e.key === 'Escape' && this.cancel();
+  }
 }
 
 const clampTo = (v, size) => Math.min(size, Math.max(0, v));

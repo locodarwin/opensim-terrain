@@ -91,9 +91,31 @@ func addsUp(t *testing.T, s *Store, id string) {
 }
 
 func TestLayersAddUpWhateverIsDone(t *testing.T) {
+	did := make([]map[string]int, 8)
+	t.Run("all", func(t *testing.T) {
+		for i := range did {
+			did[i] = map[string]int{}
+			t.Run(fmt.Sprint(i), func(t *testing.T) {
+				t.Parallel()
+				doAnything(t, uint64(i), did[i])
+			})
+		}
+	})
+	for _, k := range []string{"stroke", "undo", "redo", "draw", "change", "move", "hide", "delete", "lay", "process", "ground", "restore", "lift", "paste", "piece", "turn", "slide", "combine"} {
+		n := 0
+		for _, d := range did {
+			n += d[k]
+		}
+		if n == 0 {
+			t.Errorf("%s was never tried", k)
+		}
+	}
+}
+
+func doAnything(t *testing.T, seed uint64, did map[string]int) {
 	dir := t.TempDir()
 	s := open(t, dir)
-	r := rand.New(rand.NewPCG(3, 4))
+	r := rand.New(rand.NewPCG(3, seed))
 	h, p := hills(t, 1, 256)
 	m := must[*Map](t)(s.Create("Test", h, 20, p))
 	type state struct {
@@ -106,7 +128,7 @@ func TestLayersAddUpWhateverIsDone(t *testing.T) {
 	pick := func(kind string) string {
 		var ids []string
 		for _, l := range m.Layers[1:] {
-			if kind == "" || l.Kind == kind {
+			if kind == "" || l.Kind == kind && l.Piece == "" {
 				ids = append(ids, l.ID)
 			}
 		}
@@ -115,13 +137,12 @@ func TestLayersAddUpWhateverIsDone(t *testing.T) {
 		}
 		return ids[r.IntN(len(ids))]
 	}
-	did := map[string]int{}
-	for i := range 400 {
+	for i := range 120 {
 		if i%40 == 39 { // as after a restart
 			s = open(t, dir)
 		}
 		rev := m.Rev
-		what := []string{"stroke", "stroke", "undo", "undo", "redo", "draw", "draw", "change", "change", "move", "hide", "delete", "protect", "select", "lay", "process", "ground", "snapshot", "restore"}[r.IntN(19)]
+		what := []string{"stroke", "stroke", "undo", "undo", "redo", "draw", "draw", "change", "change", "move", "hide", "delete", "protect", "select", "lay", "process", "ground", "snapshot", "restore", "lift", "paste", "piece", "turn", "turn", "slide", "combine", "unprotect"}[r.IntN(27)]
 		id := pick("")
 		switch what {
 		case "stroke":
@@ -212,6 +233,50 @@ func TestLayersAddUpWhateverIsDone(t *testing.T) {
 			if m.Generated.Seed != uint64(i) {
 				t.Fatal("the map has the wrong settings")
 			}
+		case "lift", "paste":
+			if !m.Areas.Selected || len(m.Layers) > 12 {
+				continue
+			}
+			if what == "lift" {
+				m = restack(t, s, m, func(l *Stack) error { _, err := l.Lift(); return err })
+				break
+			}
+			clip, at := must[Clip](t)(s.Copy(ctx, m.ID)), spot()
+			m = restack(t, s, m, func(l *Stack) error { _, err := l.Paste(clip.ID, at); return err })
+		case "piece":
+			i := slices.IndexFunc(m.Layers, func(l Layer) bool { return l.Piece != "" })
+			if i < 0 {
+				continue
+			}
+			f := *m.Layers[i].Feature
+			f.Points, f.Turn, f.Scale, f.Flip, f.Meet, f.Height = []terrain.Point{spot()}, r.Float64()*360, 0.5+r.Float64(), r.IntN(2) > 0, r.IntN(2) > 0, 5
+			m = restack(t, s, m, func(l *Stack) error { _, err := l.Draw(m.Layers[i].ID, f); return err })
+		case "turn", "slide":
+			if m.Areas.Protected {
+				continue
+			}
+			p := terrain.Placement{Size: 256, Turn: r.IntN(4), FlipEW: r.IntN(2) > 0, FlipNS: r.IntN(2) > 0}
+			if what == "slide" {
+				p = terrain.Placement{Size: 256, East: float64(r.IntN(200) - 100), North: float64(r.IntN(200) - 100)}
+			}
+			p.From = 256
+			want := must[*terrain.Map](t)(p.Heights(ctx, must[*terrain.Map](t)(s.whole(m.ID)), 7))
+			m = restack(t, s, m, func(l *Stack) error { return l.Place(p, 7) })
+			for i, h := range heights(t, s, m.ID, "") {
+				if d := h - want.Heights[i]; max(d, -d) > near && what == "turn" {
+					t.Fatalf("the map isn't what it was, moved: %v and not %v", h, want.Heights[i])
+				}
+			}
+		case "combine":
+			if len(m.Layers) > 12 {
+				continue
+			}
+			h, _ := hills(t, uint64(i), 256)
+			p := terrain.Process{Kind: "combine", Mode: "highest", Strength: 0.5}
+			m = restack(t, s, m, func(l *Stack) error { return l.Combine(p, &Map{Name: "Other"}, h, m.Areas.Selected, 5) })
+		case "unprotect":
+			m = must[*Map](t)(s.SetArea(m.ID, Protected, nil))
+			continue
 		case "snapshot":
 			m = must[*Map](t)(s.Snapshot(m.ID, "S"))
 			continue
@@ -230,12 +295,6 @@ func TestLayersAddUpWhateverIsDone(t *testing.T) {
 			did[what]++
 		}
 		addsUp(t, s, m.ID)
-	}
-	t.Log(did)
-	for _, k := range []string{"stroke", "undo", "redo", "draw", "change", "move", "hide", "delete", "lay", "process", "ground", "restore"} {
-		if did[k] == 0 {
-			t.Errorf("%s was never tried", k)
-		}
 	}
 	checkHistory(t, s, m)
 }

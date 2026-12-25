@@ -1,6 +1,7 @@
 // The Draw tab: roads, water, building pads and the like, drawn on the ground
 // and moved about afterwards.
 
+import { help } from './help.js';
 import * as api from './api.js';
 import { TILE } from './api.js';
 import { make } from './library.js';
@@ -28,6 +29,8 @@ const SETTINGS = {
     ['turn', 'Turn', '°', -180, 180, 5, 0], ['blend', 'Blend edges over', 'm', 0, 100, 1, 10, 1000]],
   ridge: [['height', 'Height', 'm', 1, 200, 1, 25, 1000], ['width', 'Width', 'm', 10, 600, 5, 100, 2000], rough, curved],
   valley: [['height', 'Depth', 'm', 1, 200, 1, 20, 1000], ['width', 'Width', 'm', 10, 600, 5, 100, 2000], rough, curved],
+  piece: [['turn', 'Turn', '°', -180, 180, 5, 0], ['scale', 'Size', '%', 25, 400, 5, 100, 1000], ['flip', 'Mirrored', false],
+    ['meet', 'Raise or lower it to meet the ground', true], ['height', 'Then raise by', 'm', -100, 100, 1, 0, 1000], ['blend', 'Blend edges over', 'm', 0, 100, 1, 10, 1000]],
   cliff: [['height', 'Height', 'm', 1, 200, 1, 20, 1000], ['slope', 'Steepness', '°', 30, 85, 1, 75, 88], ['width', 'Slopes back over', 'm', 5, 600, 5, 100, 2000],
     rough, ['flip', 'High on the other side', false], curved],
 };
@@ -38,10 +41,13 @@ const HINTS = {
   lake: 'Off, the lake keeps the height of its lowest shore, and stays dry until you add water in-world.',
   harbour: 'It is dug below the water level, with steep sides for boats to tie up at.',
   pad: '',
+  piece: 'Drag it where you want it. Its corners change its size.',
   ridge: 'It fades out at both ends.',
   valley: 'It fades out at both ends.',
   cliff: 'The ticks point to the high side.',
 };
+const BOXES = ['pad', 'piece']; // placed by their middle, not drawn as a line
+const of = (name) => (name === 'rough' || name === 'scale' ? 100 : 1); // settings shown as a percentage
 const ORDER = 'Click the ground to add points. Click the last one again, or press Enter, to finish.';
 const AROUND = 'Click around the outline. Click the first or last point again, or press Enter, to finish.';
 
@@ -62,7 +68,7 @@ export class Drawer {
     this.under = new Map(); // the ground beneath a preview, by tile
     this.turn = 0; // goes up when a preview on its way is no longer wanted
     this.usual = Object.fromEntries(Object.entries(SETTINGS).map(([kind, list]) => [kind,
-      Object.fromEntries(list.map((s) => (s.length === 3 ? [s[0], s[2]] : [s[0], s[0] === 'rough' ? s[6] / 100 : s[6]])))]));
+      Object.fromEntries(list.map((s) => (s.length === 3 ? [s[0], s[2]] : [s[0], s[6] / of(s[0])])))]));
 
     this.form.addEventListener('submit', (e) => e.preventDefault());
     this.form.addEventListener('input', ({ target }) => (target.name === 'draw' ? this.start(target.value) : this.read(target)));
@@ -86,7 +92,7 @@ export class Drawer {
     this.on = on;
     if (on) {
       this.view.setSculpting(true);
-      $('help').textContent = 'Click to draw or pick, drag to move, right-drag to turn, middle-drag to pan, scroll to zoom';
+      help('Click to draw or pick, drag to move, right-drag to turn, middle-drag to pan, scroll to zoom');
     } else {
       this.settle();
       this.canvas.style.cursor = '';
@@ -126,7 +132,7 @@ export class Drawer {
   }
 
   get features() { return this.map?.layers.filter((l) => l.feature && !l.hidden) ?? []; }
-  get least() { const { kind } = this.now.feature; return kind === 'pad' ? 1 : CLOSED.includes(kind) ? 3 : 2; }
+  get least() { const { kind } = this.now.feature; return BOXES.includes(kind) ? 1 : CLOSED.includes(kind) ? 3 : 2; }
   get enough() { return this.now.feature.points.length >= this.least; }
 
   // ---- Starting and finishing
@@ -213,6 +219,7 @@ export class Drawer {
 
   describe() {
     const { now } = this, { feature } = now, line = this.line(feature, 2);
+    if (feature.kind === 'piece') return this.say(`${now.name}, ${Math.round(feature.width * feature.scale)} by ${Math.round(feature.length * feature.scale)} m`);
     if (feature.kind === 'pad') return this.say(`Building pad, ${Math.round(feature.width)} ${feature.round ? 'm across' : `by ${Math.round(feature.length)} m`}`);
     if (!CLOSED.includes(feature.kind)) return this.say(`${title(now.name)}, ${Math.round(long(line)).toLocaleString()} m long`);
     const area = Math.abs(line.reduce((sum, [x, y], i) => sum + (i ? line[i - 1][0] * y - x * line[i - 1][1] : 0), 0)) / 2;
@@ -269,11 +276,12 @@ export class Drawer {
     $('draw-settings').hidden = !now;
     $('draw-finish').hidden = $('draw-drop').hidden = !drawing;
     $('draw-done').hidden = $('draw-delete').hidden = drawing;
+    $('draw-limits').classList.toggle('aside', kind === 'piece'); // pieces ignore the selection
     if (now) {
       $('draw-finish').hidden ||= kind === 'pad';
       $('draw-finish').disabled = !this.enough;
       $('draw-name').textContent = drawing ? (kind === 'pad' ? 'Drag from corner to corner.' : CLOSED.includes(kind) ? AROUND : ORDER)
-        : `${now.name}: drag its points or the line itself to move it.${kind === 'pad' ? '' : ' Drag a small dot to add a point. Delete removes the last point you moved.'}`;
+        : `${now.name}: drag ${BOXES.includes(kind) ? 'it or its corners' : 'its points or the line itself to move it'}.${BOXES.includes(kind) ? '' : ' Drag a small dot to add a point. Delete removes the last point you moved.'}`;
       $('draw-about').textContent = HINTS[kind];
       $('draw-about').hidden = !HINTS[kind];
       if (this.shown !== kind) this.build(kind);
@@ -288,7 +296,7 @@ export class Drawer {
     $('draw-fields').replaceChildren(...SETTINGS[kind].map((s) => {
       const [name, label, unit, min, max, step, , most = max] = s;
       if (s.length === 3) return make('label', { className: 'check' }, make('input', { type: 'checkbox', name }), label);
-      const number = make('input', { type: 'number', name, min, max: most, step: 'any', required: true });
+      const number = make('input', { type: 'number', name, min: most > max && min < 0 ? -most : name === 'scale' ? 10 : min, max: most, step: 'any', required: true });
       const slide = make('input', { type: 'range', min, max, step });
       slide.dataset.slides = name;
       slide.setAttribute('aria-label', label);
@@ -306,7 +314,7 @@ export class Drawer {
       if (i === document.activeElement && i.type === 'number') continue; // being typed in
       const name = i.name || i.dataset.slides, v = feature[name] ?? (name === 'level' ? '' : 0);
       if (i.type === 'checkbox') i.checked = Boolean(v);
-      else i.value = name === 'level' && v === '' ? '' : Math.round(v * (name === 'rough' ? 100 : 1) * 100) / 100;
+      else i.value = name === 'level' && v === '' ? '' : Math.round(v * of(name) * 100) / 100;
     }
     const length = $('draw-fields').querySelector('[name=length]');
     if (length) length.closest('.slider').hidden = feature.round;
@@ -322,9 +330,9 @@ export class Drawer {
     const { feature } = now;
     if (input.type === 'checkbox') feature[name] = input.checked;
     else if (input.value === '') delete feature[name];
-    else feature[name] = Number(input.value) / (name === 'rough' ? 100 : 1);
+    else feature[name] = Number(input.value) / of(name);
     this.touched = true;
-    if (name in this.usual[feature.kind]) this.usual[feature.kind][name] = feature[name];
+    if (feature.kind !== 'piece' && name in this.usual[feature.kind]) this.usual[feature.kind][name] = feature[name];
     this.fill();
     this.place();
     this.ask();
@@ -355,7 +363,7 @@ export class Drawer {
     };
     if (this.now) {
       const { feature } = this.now, { points } = feature;
-      if (feature.kind === 'pad') {
+      if (BOXES.includes(feature.kind)) {
         const corner = points.length ? this.corners(feature).findIndex((p) => near(p)) : -1;
         if (corner >= 0) return { corner };
       }
@@ -364,19 +372,20 @@ export class Drawer {
       if (this.drawing) return null;
       const mid = this.mids(feature).find((m) => near(m.at, 9));
       if (mid) return { mid };
-      if (on(feature) || (feature.kind === 'pad' && this.inside(feature, e))) return { line: true };
+      if (on(feature) || (BOXES.includes(feature.kind) && this.inside(feature, e))) return { line: true };
     }
-    const other = this.drawing ? null : this.features.findLast((l) => l.id !== this.now?.id && (on(l.feature) || (l.feature.kind === 'pad' && near(l.feature.points[0], 16))));
+    const other = this.drawing ? null : this.features.findLast((l) => l.id !== this.now?.id && (on(l.feature) || (BOXES.includes(l.feature.kind) && near(l.feature.points[0], 16))));
     return other ? { other: other.id } : null;
   }
 
   corners(feature) {
-    if (!feature.round) return padCorners(feature);
+    if (!feature.round) return padCorners(real(feature));
     const [x, y] = feature.points[0], r = feature.width / 2;
     return [[x + r, y], [x, y + r], [x - r, y], [x, y - r]];
   }
 
-  inside(feature, e) {
+  inside(it, e) {
+    const feature = real(it);
     const at = this.view.pointAt(e.offsetX, e.offsetY);
     if (!at) return false;
     const [x, y] = turned([at[0] - feature.points[0][0], at[1] - feature.points[0][1]], -feature.turn || 0);
@@ -431,7 +440,10 @@ export class Drawer {
     if (drag.sizing && feature.round) feature.width = fit(2 * Math.hypot(dx, dy)); // out from the middle
     else if (drag.sizing) this.stretch(feature, drag.from, at, fit);
     else if (drag.corner !== undefined && feature.round) feature.width = fit(2 * Math.hypot(at[0] - feature.points[0][0], at[1] - feature.points[0][1]));
-    else if (drag.corner !== undefined) this.stretch(feature, padCorners(drag.was)[(drag.corner + 2) % 4], at, fit);
+    else if (drag.corner !== undefined && feature.kind === 'piece') {
+      const [x, y] = feature.points[0], was = Math.hypot(feature.width, feature.length) / 2;
+      feature.scale = Math.min(10, Math.max(0.1, Math.round(Math.hypot(at[0] - x, at[1] - y) / was * 100) / 100));
+    } else if (drag.corner !== undefined) this.stretch(feature, padCorners(drag.was)[(drag.corner + 2) % 4], at, fit);
     else if (drag.point !== undefined) feature.points[drag.point] = at;
     else feature.points = drag.was.points.map(([x, y]) => [x + dx, y + dy]);
     this.fill();
@@ -465,12 +477,12 @@ export class Drawer {
 
   line(feature, apart = Math.max(3, this.view.size / 120)) {
     if (!feature.points.length) return [];
-    return feature.kind === 'pad' ? padLine(feature) : trace(feature.points, { curved: feature.curved, closed: CLOSED.includes(feature.kind) && feature.points.length > 2 }, apart);
+    return BOXES.includes(feature.kind) ? padLine(real(feature)) : trace(feature.points, { curved: feature.curved, closed: CLOSED.includes(feature.kind) && feature.points.length > 2 }, apart);
   }
 
   // The places half way between points, where one can be added.
   mids(feature) {
-    if (feature.kind === 'pad') return [];
+    if (BOXES.includes(feature.kind)) return [];
     const line = this.line(feature), parts = Math.max(0, ...line.map((p) => p[2])) + 1;
     return Array.from({ length: line.length > 1 ? parts : 0 }, (_, after) => {
       const part = line.filter((p, i) => i && p[2] === after);
@@ -511,7 +523,7 @@ export class Drawer {
       }
       out += `<path class="under" d="${d}"/><path class="now" d="${d}"/>`;
       if (!this.drawing) for (const m of this.mids(feature)) out += dot(m.at, 4, 'mid');
-      if (feature.kind === 'pad') for (const c of this.corners(feature)) out += dot(c, 6, 'point');
+      if (BOXES.includes(feature.kind)) for (const c of this.corners(feature)) out += dot(c, 6, 'point');
       feature.points.forEach((p, i) => { out += dot(p, 6, i === this.last && !this.drawing ? 'point last' : 'point'); });
     }
     this.svg.innerHTML = out; // only numbers
@@ -553,6 +565,11 @@ export class Drawer {
     }
     return false;
   }
+}
+
+// A piece of ground at the size it has now.
+function real(feature) {
+  return feature.kind === 'piece' ? { ...feature, width: feature.width * feature.scale, length: feature.length * feature.scale } : feature;
 }
 
 const title = (s) => s[0].toUpperCase() + s.slice(1);

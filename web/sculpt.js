@@ -1,5 +1,6 @@
 // The Sculpt tab: brush settings, and turning the mouse into strokes.
 
+import { help } from './help.js';
 import * as api from './api.js';
 import { Stroke, LABELS, softness } from './brush.js';
 import { make } from './library.js';
@@ -68,9 +69,9 @@ export class Sculptor {
     this.view.setSculpting(on);
     this.labels();
     this.load();
-    $('help').textContent = on
+    help(on
       ? 'Drag to sculpt, right-drag to turn, middle-drag to pan, scroll to zoom'
-      : 'Drag to turn, right-drag to pan, scroll to zoom';
+      : 'Drag to turn, right-drag to pan, scroll to zoom');
   }
 
   get kind() { return this.field.brush.value; }

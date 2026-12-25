@@ -8,10 +8,17 @@ look around it in 3D, and download a file that loads straight into a region.
   OpenSim supports: 256 to 4096 m, in steps of 256.
 - Rain erosion, rivers, beaches and terraces over a whole map or part of it, seen
   before you use them.
+- Whole-map tools: raise or restretch the heights, smooth, roughen, sink the edges
+  into the sea, turn, mirror, change the region size, and combine two maps.
+- Copy, move, turn and scale a piece of ground, on one map or from one to another.
 - Roads, rivers, channels, lakes, harbours, building pads, ridges, valleys and
   cliffs drawn on the ground, which you can move and change at any time.
 - Layers: the ground, hand edits, drawings and tools are kept apart, so new terrain
   can go under what you have built. Hide, reorder or delete any of them.
+- Ways to read a map: a top-down view, a mini-map, contour lines, grids for regions,
+  patches and parcels, colours by height or steepness, ground that is too steep
+  marked, figures for the whole map, saved views, and a measuring line with the
+  ground seen from the side.
 - A sketch pad: paint roughly where sea, land, hills and peaks go, and it fills in
   the detail.
 - Presets, your own too, a page of nine seeds to pick from, a height curve, and

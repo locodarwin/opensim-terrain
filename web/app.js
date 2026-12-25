@@ -13,6 +13,10 @@ import { Drawer } from './draw.js';
 import { Layers } from './layers.js';
 import { Areas, SELECTED, PROTECTED } from './areas.js';
 import { differences } from './compare.js';
+import { MiniMap } from './minimap.js';
+import { Measurer } from './measure.js';
+import { Look } from './look.js';
+import { steepness } from './figures.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,6 +33,9 @@ let sculptor;
 let selector;
 let drawer;
 let layers;
+let minimap;
+let measurer;
+let look;
 
 const sizes = [];
 for (let s = 256; s <= 4096; s += 256) sizes.push(new Option(`${s} × ${s} m`, s));
@@ -64,14 +71,14 @@ async function propose(source, size, name, step = 1) {
   const mine = request = new AbortController();
   if (source.upload === undefined) importer.close();
   if (!source.generate) generator.stop();
-  if (!source.process) shaper.clear();
-  draft = { source, size, name, ready: false, sent: { ...source, into: into(size, source.process) } };
+  if (!source.process && !source.resize) shaper.clear();
+  draft = { source, size, name, ready: false, sent: { ...source, into: source.resize ? undefined : into(size, source.process) } };
   if (!map) history.replaceState(null, '', source.generate ? `#${new URLSearchParams(source.generate)}` : '#');
   showDraft();
   if (!step || step === 1) status('Working…');
   try {
     if (size > view.maxTexture) throw new Error(`This browser can only draw maps up to ${view.maxTexture} m.`);
-    if (draft.sent.into) await saver.idle(); // the server has to know the ground and the areas
+    if (draft.sent.into || source.process || source.resize) await saver.idle(); // the server has to know the ground and the areas
     if (mine.signal.aborted) return;
     const { heights, limited } = await api.preview(draft.sent, step, undefined, mine.signal);
     if (mine.signal.aborted) return;
@@ -80,7 +87,7 @@ async function propose(source, size, name, step = 1) {
     draft.ready = true;
     draft.heights = heights;
     showDraft();
-    const same = source.process && heights.every((h, i) => h === kept[i]);
+    const same = (source.process || source.resize) && size === map?.size && heights.every((h, i) => h === kept[i]);
     describe(size, same ? '. This changes nothing here' : limited ? `. ${limited.toLocaleString()} heights were limited to what OpenSim allows, −100 to 4000 m` : '');
   } catch (err) {
     if (mine.signal.aborted) return;
@@ -114,16 +121,16 @@ function showDraft() {
   if (draft) {
     const fits = !map || draft.size === map.size;
     $('proposal-text').textContent = !map ? 'Not saved yet'
-      : fits ? 'New terrain, not used yet' : `${draft.size} m doesn't fit this ${map.size} m map`;
+      : draft.source.resize && !fits ? `${draft.size} m, not saved yet` : fits ? 'New terrain, not used yet' : `${draft.size} m doesn't fit this ${map.size} m map`;
     $('use').textContent = map ? 'Use this terrain' : 'Save';
     $('use').hidden = !fits;
     $('save-new').hidden = $('cancel').hidden = !map;
     $('use').disabled = $('save-new').disabled = !draft.ready;
-    $('within-row').hidden = !map || !fits || !areas?.selected;
-    const over = !map || !fits || draft.source.process || (areas?.selected && $('within').checked) ? [] : map.layers.slice(1);
+    $('within-row').hidden = !map || !fits || draft.source.resize || !areas?.selected;
+    const over = !map || !fits || draft.source.process || draft.source.resize || (areas?.selected && $('within').checked) ? [] : map.layers.slice(1);
     $('keep-row').hidden = !over.length;
     $('keep-text').textContent = `Keep what's on top: ${over.slice(0, 3).map((l) => l.name).join(', ')}${over.length > 3 ? ` and ${over.length - 3} more` : ''}`;
-    $('blend-row').hidden = !map || !fits || !(areas?.protected || (areas?.selected && $('within').checked));
+    $('blend-row').hidden = !map || !fits || draft.source.resize || !(areas?.protected || (areas?.selected && $('within').checked));
   }
   showAreas();
   showButtons();
@@ -196,6 +203,7 @@ function know(next) {
   sculptor.setMap(map);
   drawer.setMap(map);
   layers.setMap(map);
+  look.setMap(map);
   showButtons();
   showExport();
   if (changed) showLoss();
@@ -218,6 +226,7 @@ function start(params) {
   sculptor.setMap(null);
   drawer.setMap(null);
   layers.setMap(null);
+  look.setMap(null);
   $('saved').className = '';
   $('saved').textContent = 'Not saved yet';
   document.title = 'OpenSim Terrain';
@@ -392,6 +401,40 @@ async function changeLayers(what) {
   return answer;
 }
 
+// Copies, pastes or takes up the selected ground.
+let clip = null;
+try {
+  clip = JSON.parse(localStorage.getItem('terrain-clip'));
+} catch { /* this browser keeps nothing */ }
+$('paste-ground').disabled = !clip;
+async function ground(what) {
+  if (!beginStroke()) return;
+  try {
+    await ensureSaved();
+    if (what === 'copy') {
+      await saver.idle();
+      clip = await api.copyGround(map.id);
+      try { localStorage.setItem('terrain-clip', JSON.stringify(clip)); } catch { /* it still works on this page */ }
+      $('paste-ground').disabled = false;
+      return status(`Copied ${clip.w} by ${clip.h} m. Paste it here or in another map.`);
+    }
+    const { target } = view.controls, middle = [target.x, -target.z].map((v) => Math.round(Math.min(map.size, Math.max(0, v))));
+    const answer = await changeLayers(what === 'lift' ? { lift: true } : { paste: clip.id, at: middle });
+    if (!answer) return;
+    choose($('tab-draw'));
+    drawer.select(answer.drawn);
+  } catch (err) {
+    failed(err);
+  }
+}
+
+async function turnMap(how) {
+  if (!beginStroke()) return;
+  await ensureSaved();
+  await changeLayers({ turn: how });
+}
+
+let hover = [0, 0];
 let undoing = false;
 async function undo(redo) {
   if (!redo && drawer.back()) return;
@@ -718,6 +761,7 @@ function choose(tab) {
   }
   if (tab.id === 'tab-files') showLoss();
   if (!view) return;
+  measurer.use(false);
   const chosen = { 'tab-sculpt': sculptor, 'tab-select': selector, 'tab-draw': drawer }[tab.id];
   generator.setSliding(false);
   for (const tool of [sculptor, selector, drawer]) if (tool !== chosen) tool.use(false);
@@ -743,6 +787,32 @@ act('use', use);
 act('save-new', () => saveNew(''));
 act('cancel', cancel);
 act('reset', () => view.resetCamera());
+act('top', () => {
+  view.setTop(!view.top);
+  look.moved(view.top);
+});
+act('measure', () => {
+  if (measurer.on) return choose(tabs.find((t) => t.getAttribute('aria-selected') === 'true'));
+  drawer.settle();
+  for (const tool of [sculptor, selector, drawer]) tool.use(false);
+  generator.setSliding(false);
+  measurer.use(true);
+});
+
+// Says what the ground is like under the pointer.
+let hovering = null;
+$('view').addEventListener('pointermove', (e) => {
+  hovering ??= requestAnimationFrame(() => {
+    hovering = null;
+    const at = view?.pointAt(...hover);
+    $('here').hidden = !at;
+    if (!at) return;
+    const [x, y] = at.map((v) => Math.min(view.size - 1, Math.max(0, Math.round(v)))), h = view.heights[y * view.size + x], above = h - view.water;
+    $('here').textContent = `East ${x}, north ${y}: ${h.toFixed(1)} m, ${Math.abs(above).toFixed(1)} m ${above < 0 ? 'under' : 'above'} the water, slope ${Math.round(steepness(view.heights, view.size, x, y))}°`;
+  });
+  hover = [e.offsetX, e.offsetY];
+});
+$('view').addEventListener('pointerleave', () => { $('here').hidden = true; });
 act('open-library', async () => {
   await drawer.settle();
   await creating;
@@ -760,9 +830,10 @@ act('new-map', async () => {
 
 addEventListener('keydown', (e) => {
   if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open || $('seeds').open) return;
-  if (sculptor.key(e) || selector.key(e) || drawer.key(e)) return e.preventDefault();
-  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (measurer.key(e) || sculptor.key(e) || selector.key(e) || drawer.key(e)) return e.preventDefault();
   const key = e.key.toLowerCase();
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && (key === 't' || key === 'm')) return $(key === 't' ? 'top' : 'measure').click();
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   if (key === 'z') undo(e.shiftKey);
   else if (key === 'y') undo(true);
   else return;
@@ -771,7 +842,9 @@ addEventListener('keydown', (e) => {
 
 const generator = new Generator({ propose, failed: refused, sizes });
 const shaper = new Shaper({
-  propose,
+  propose, sizes,
+  turn: turnMap,
+  range: () => [view.low, view.high],
   failed: refused,
   begin: async () => {
     if (!beginStroke()) return null;
@@ -814,7 +887,13 @@ function follow() {
 try {
   view = new TerrainView($('view'), (angle) => {
     drawer?.place();
+    measurer?.place();
+    minimap?.place();
     $('compass').firstElementChild.setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
+  }, () => {
+    minimap?.changed();
+    look?.changed();
+    measurer?.show();
   });
 } catch {
   status('This browser cannot draw the 3D view. It needs WebGL 2.', true);
@@ -823,13 +902,22 @@ if (view) {
   window.terrainView = view; // for the browser tests
   for (const o of document.querySelectorAll('select[name=size] option')) o.disabled = o.value > view.maxTexture;
   sculptor = new Sculptor({ view, begin: beginStroke, finish: finishStroke, areas: () => areas, say: status });
-  selector = new Selector({ view, begin: beginStroke, areas: theAreas, changed: areasChanged, say: status });
+  selector = new Selector({ view, begin: beginStroke, areas: theAreas, changed: areasChanged, ground, say: status });
   drawer = new Drawer({ view, begin: beginStroke, saved: ensureSaved, change: changeLayers, failed, say: status });
   layers = new Layers({
     change: changeLayers, failed, ready: beginStroke,
     edit: (l) => {
       choose($(l.feature ? 'tab-draw' : 'tab-generate'));
       if (l.feature) drawer.select(l.id);
+    },
+  });
+  minimap = new MiniMap(view, $('minimap'));
+  measurer = new Measurer(view);
+  look = new Look({
+    view, minimap, failed, map: () => map, ready: ensureSaved,
+    save: async (views) => {
+      const { id } = map, next = await saver.run(() => api.setDetails(id, { views }));
+      if (map?.id === id) know(next);
     },
   });
   generator.attach(view);

@@ -68,8 +68,8 @@ under the same numbers.
 | M08 | Natural processes | **Built.** Rain erosion, rivers, beaches, terraces |
 | M09 | Paths, water and building areas | **Built.** Layers, roads, rivers, channels, lakes, harbours, building pads, ridges, valleys, cliffs |
 | M10 | Bigger exchanges | **Built.** OAR archives, real-world elevation, 3D models, map pictures |
-| M11 | Whole-map tools | Move, copy and turn areas; restretch, smooth, flip, resize and combine maps; lower the edges into the sea |
-| M12 | Measuring and reading a map | Readout under the pointer, top-down view, mini-map, profiles, contours, grids, steepness and height colours |
+| M11 | Whole-map tools | **Built.** Move, copy and turn areas; restretch, smooth, flip, resize and combine maps; lower the edges into the sea |
+| M12 | Measuring and reading a map | **Built.** Readout under the pointer, top-down view, mini-map, profiles, contours, grids, steepness and height colours |
 | M13 | Seeing it as in-world | Walk and fly, ground textures, sun, shadows, water, neighbours, trees and an avatar for scale |
 | M14 | Easier to use | Folding panel, light and dark, help, progress and cancel, touch, a guided tour, version number |
 | M15 | Several regions | Checks before download, splitting a large map, matching and editing neighbours |
