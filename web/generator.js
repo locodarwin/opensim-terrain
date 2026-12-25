@@ -3,9 +3,16 @@
 import * as api from './api.js';
 import { make } from './library.js';
 import { curve, STRAIGHT } from './curve.js';
+import { SketchPad, decode, example } from './sketch.js';
 
 const $ = (id) => document.getElementById(id);
-const usual = { flat: [0, 25], hills: [12, 45], mountains: [8, 190], island: [2, 70] };
+const usual = {
+  flat: [0, 25], hills: [12, 45], mountains: [8, 190], island: [2, 70], volcano: [2, 160],
+  valley: [18, 150], canyons: [18, 90], mesas: [21, 95], dunes: [21, 45],
+};
+// These have their coast at the water level, so their heights go with it.
+const coastal = { archipelago: [-18, 40], coast: [-18, 50], lagoon: [-14, 10], sketch: [-18, 90] };
+const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const PREVIEW_SIDE = 512; // heights along a side while a setting is being dragged
 
 // Settings to start from. feature is a share of the map's side.
@@ -19,6 +26,15 @@ const PRESETS = [
   { name: 'Tropical island', kind: 'island', min: 2, max: 65, feature: 0.4, roughness: 0.4, curve: [0.24, 0.33, 0.44, 0.65] },
   { name: 'Steep island', kind: 'island', min: 0, max: 170, feature: 0.5, roughness: 0.7 },
   { name: 'Low, sandy island', kind: 'island', min: 8, max: 29, feature: 0.3, roughness: 0.2 },
+  { name: 'Island chain', kind: 'archipelago', min: 0, max: 48, feature: 0.3, roughness: 0.4, count: 9 },
+  { name: 'Two big islands', kind: 'archipelago', min: 0, max: 85, feature: 0.45, roughness: 0.5, count: 2 },
+  { name: 'Coral atoll', kind: 'lagoon', min: 8, max: 26, feature: 0.3, roughness: 0.2 },
+  { name: 'Sheltered bay', kind: 'coast', min: 4, max: 70, feature: 0.5, roughness: 0.4, sides: 'new' },
+  { name: 'Volcanic island', kind: 'volcano', min: 0, max: 180, feature: 0.4, roughness: 0.5 },
+  { name: 'River canyons', kind: 'canyons', min: 17, max: 100, feature: 0.5, roughness: 0.5 },
+  { name: 'Desert mesas', kind: 'mesas', min: 22, max: 105, feature: 0.4, roughness: 0.4 },
+  { name: 'Sand sea', kind: 'dunes', min: 21, max: 52, feature: 0.25, roughness: 0.3, angle: 70 },
+  { name: 'Mountain valley', kind: 'valley', min: 19, max: 210, feature: 0.45, roughness: 0.5, angle: 20 },
   { name: 'Level building land', kind: 'flat', min: 25, max: 25, feature: 0.5, roughness: 0.5 },
 ].map((p, i) => ({ ...p, id: `ready-${i}` }));
 
@@ -30,10 +46,19 @@ export class Generator {
     this.field = this.form.elements;
     this.points = [0, 1, 2, 3].map((i) => this.field[`curve${i}`]);
     this.own = []; // saved presets
+    this.sides = [...this.form.querySelectorAll('[name=side]')];
+    this.pad = new SketchPad($('sketch-pad'), {
+      kind: () => Number(this.field.ink.value), radius: () => Number(this.field.nib.value),
+      changed: () => { this.field.preset.value = ''; this.changed(); },
+      undoable: (yes) => { $('sketch-undo').disabled = !yes; },
+    });
+    $('sketch-undo').addEventListener('click', () => this.pad.undo());
+    $('sketch-clear').addEventListener('click', () => this.pad.clear());
     for (const o of sizes) this.field.size.add(o.cloneNode(true));
     this.form.addEventListener('submit', (e) => e.preventDefault());
     this.form.addEventListener('input', ({ target }) => {
       if (target === this.field.preset) return this.usePreset();
+      if (target.name === 'ink' || target.name === 'nib') return this.labels();
       if (target.name === 'kind') this.usualHeights();
       if (target === this.field.size) {
         this.feature *= target.value / this.sizeBefore; // the same shapes, scaled up
@@ -61,7 +86,13 @@ export class Generator {
 
   newSeed() { this.field.seed.value = Math.floor(Math.random() * 1e6); }
 
-  usualHeights() { [this.field.min.value, this.field.max.value] = usual[this.field.kind.value]; }
+  usualHeights() {
+    const kind = this.field.kind.value, water = Number($('water').value);
+    [this.field.min.value, this.field.max.value] = usual[kind] ?? coastal[kind].map((h) => Math.max(-100, Math.min(4000, h + water)));
+  }
+
+  // The water level decides where the coast goes.
+  waterMoved() { if (this.field.kind.value in coastal) this.changed(); }
 
   get feature() { return Math.round(2 ** this.field.feature.value); }
   set feature(m) { this.field.feature.value = Math.log2(m); }
@@ -89,13 +120,18 @@ export class Generator {
     if (Number(f.east.value)) p.east = -f.east.value;
     if (Number(f.north.value)) p.north = -f.north.value;
     if (this.curve.some((v, i) => Math.abs(v - STRAIGHT[i]) > 0.001)) p.curve = this.curve;
+    if (kind in coastal) p.shore = Number($('water').value);
+    if (kind === 'archipelago') p.count = Number(f.count.value);
+    if (kind === 'coast') p.sides = this.sides.filter((s) => s.checked).map((s) => s.value).join('');
+    if ((kind === 'dunes' || kind === 'valley') && Number(f.angle.value)) p.angle = Number(f.angle.value);
+    if (kind === 'sketch') p.sketch = this.pad.text;
     return p;
   }
 
   // Shows settings, using the usual ones for any that are missing.
   fill(p) {
     const f = this.field;
-    f.kind.value = p.kind in usual ? p.kind : 'hills';
+    f.kind.value = p.kind in usual || p.kind in coastal ? p.kind : 'hills';
     f.size.value = [...f.size.options].some((o) => o.value === String(p.size)) ? p.size : 256;
     if (p.seed === undefined) this.newSeed(); else f.seed.value = p.seed;
     this.usualHeights();
@@ -106,13 +142,22 @@ export class Generator {
     f.east.value = -(p.east ?? 0) || 0;
     f.north.value = -(p.north ?? 0) || 0;
     this.curve = p.curve?.length === STRAIGHT.length ? p.curve : STRAIGHT;
+    f.count.value = p.count || 6;
+    for (const s of this.sides) s.checked = (p.sides || 'n').includes(s.value);
+    f.angle.value = p.angle || 0;
+    this.pad.set((p.sketch && decode(p.sketch)) || example());
     f.preset.value = '';
     this.sizeBefore = f.size.value;
     this.labels();
   }
 
   labels() {
-    const flat = this.field.kind.value === 'flat';
+    const kind = this.field.kind.value, flat = kind === 'flat';
+    for (const e of this.form.querySelectorAll('[data-kinds]')) e.hidden = !e.dataset.kinds.split(' ').includes(kind);
+    this.field.countOut.value = this.field.count.value;
+    this.field.nibOut.value = this.field.nib.value;
+    $('angle-label').textContent = kind === 'dunes' ? 'Wind blows to the' : 'Runs down to the';
+    this.field.angleOut.value = `${POINTS[Math.round(this.field.angle.value / 45) % 8]}, ${this.field.angle.value}°`;
     this.form.classList.toggle('flat', flat);
     $('max-label').textContent = flat ? 'Height' : 'Highest point';
     this.field.featureOut.value = `${this.feature} m`;
@@ -131,6 +176,7 @@ export class Generator {
     const p = this.params;
     if (!this.form.checkValidity()) return this.failed(new Error('Check the highlighted setting.'));
     if (p.min > p.max) return this.failed(new Error('The lowest point is above the highest point.'));
+    if (p.sides === '') return this.failed(new Error('Pick at least one side with land.'));
     const quick = 2 ** Math.ceil(Math.log2(Math.max(1, p.size / PREVIEW_SIDE)));
     this.show(quick);
     if (quick > 1) this.settle = setTimeout(() => this.ask(1), 350);
@@ -184,9 +230,9 @@ export class Generator {
     if (!this.form.checkValidity()) return this.failed(new Error('Check the highlighted setting.'));
     const name = prompt('Name this preset');
     if (!name?.trim()) return;
-    const { kind, min, max, roughness, curve: c, feature, size } = this.params;
+    const { feature, size, seed, east, north, shore, ...rest } = this.params;
     try {
-      const saved = await api.addPreset({ name, kind, min, max, roughness, curve: c, feature: feature / size });
+      const saved = await api.addPreset({ ...rest, name, feature: feature / size });
       this.own.push(saved);
       this.showPresets();
       this.field.preset.value = saved.id;

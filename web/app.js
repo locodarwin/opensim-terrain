@@ -203,7 +203,7 @@ function start(params) {
   $('saved').className = '';
   $('saved').textContent = 'Not saved yet';
   document.title = 'OpenSim Terrain';
-  setWater(20);
+  setWater(Number(params?.shore ?? 20));
   generator.fill(params ?? { ...generator.params, seed: undefined, east: 0, north: 0 });
   generator.changed();
 }
@@ -402,7 +402,7 @@ for (const id of ['name', 'notes', 'tags']) {
     if (map && id === 'name' && !$('name').value.trim()) $('name').value = map.name;
   });
 }
-$('water').addEventListener('input', () => { setWater(Number($('water').value)); detail('water'); });
+$('water').addEventListener('input', () => { setWater(Number($('water').value)); detail('water'); if (draft?.source.generate) generator.waterMoved(); });
 addEventListener('visibilitychange', () => { if (document.hidden) sendDetails(); });
 addEventListener('beforeunload', (e) => {
   sendDetails();
@@ -698,11 +698,13 @@ function follow() {
   if (q.has('map')) return open(q.get('map'));
   const p = {};
   if (q.has('kind')) p.kind = q.get('kind');
-  for (const k of ['size', 'seed', 'min', 'max', 'feature', 'roughness', 'east', 'north']) {
+  for (const k of ['size', 'seed', 'min', 'max', 'feature', 'roughness', 'east', 'north', 'shore', 'count', 'angle']) {
     if (q.has(k) && Number.isFinite(Number(q.get(k)))) p[k] = Number(q.get(k));
   }
   const c = (q.get('curve') ?? '').split(',').map(Number);
   if (c.length === 4 && c.every((v, i) => v >= (c[i - 1] ?? 0) && v <= 1)) p.curve = c;
+  if (/^[nesw]{1,4}$/.test(q.get('sides') ?? '')) p.sides = q.get('sides');
+  if (q.has('sketch')) p.sketch = q.get('sketch');
   start(p);
 }
 

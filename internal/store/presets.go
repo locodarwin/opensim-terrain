@@ -22,6 +22,10 @@ type Preset struct {
 	Feature   float64   `json:"feature"`
 	Roughness float64   `json:"roughness"`
 	Curve     []float64 `json:"curve,omitempty"`
+	Count     int       `json:"count,omitempty"`
+	Sides     string    `json:"sides,omitempty"`
+	Angle     float64   `json:"angle,omitempty"`
+	Sketch    string    `json:"sketch,omitempty"`
 	Created   time.Time `json:"created"`
 }
 
@@ -34,6 +38,7 @@ func (s *Store) AddPreset(p Preset) (*Preset, error) {
 		return nil, bad("the feature size isn't usable")
 	}
 	try := terrain.Params{Kind: p.Kind, Size: size, Min: p.Min, Max: p.Max, Roughness: p.Roughness, Curve: p.Curve,
+		Count: p.Count, Sides: p.Sides, Angle: p.Angle, Sketch: p.Sketch,
 		Feature: max(16, min(8192, p.Feature*size)), Step: 1}
 	if err := try.Check(); err != nil {
 		return nil, bad("%v", err)

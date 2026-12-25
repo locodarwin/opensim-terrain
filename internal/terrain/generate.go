@@ -12,7 +12,8 @@ import (
 )
 
 // Kinds lists the generators.
-var Kinds = []string{"flat", "hills", "mountains", "island"}
+var Kinds = []string{"flat", "hills", "mountains", "island", "archipelago", "coast", "lagoon", "sketch",
+	"volcano", "canyons", "mesas", "dunes", "valley"}
 
 // Params describes a generated map. The same Params always give the same map.
 type Params struct {
@@ -30,6 +31,13 @@ type Params struct {
 	// and so on of the way from Min to Max ends up, from 0 to 1. Empty changes
 	// nothing.
 	Curve []float64 `json:"curve,omitempty"`
+	// Settings that only some kinds use. Zero values are left out, and mean a
+	// usual one.
+	Shore  float64 `json:"shore,omitempty"`  // coastal kinds: the height of the waterline
+	Count  int     `json:"count,omitempty"`  // archipelago: how many islands
+	Sides  string  `json:"sides,omitempty"`  // coast: the sides with land, some of "nesw"
+	Angle  float64 `json:"angle,omitempty"`  // dunes and valley: where they run to, in degrees from north
+	Sketch string  `json:"sketch,omitempty"` // sketch: what goes where, see readSketch
 	// Step samples every Step metres for a quick preview. 1 is the full map.
 	Step int `json:"-"`
 }
@@ -54,6 +62,9 @@ func (p Params) Check() error {
 	}
 	if !(math.Abs(p.East) <= 1e6 && math.Abs(p.North) <= 1e6) {
 		return errors.New("the map can be moved up to 1000 km")
+	}
+	if err := p.checkOptions(); err != nil {
+		return err
 	}
 	if n := len(p.Curve); n != 0 && n != CurvePoints {
 		return fmt.Errorf("a height curve needs %d points", CurvePoints)
@@ -103,9 +114,20 @@ func Generate(ctx context.Context, p Params) (*Map, error) {
 		bend = curve(p.Curve)
 	}
 	low, high := float32(p.Min), float32(p.Max)
+	height := func(h float32) float64 { return p.Min + (p.Max-p.Min)*bend(float64(h-lo)*scale) }
+	if slices.Contains(coastal, p.Kind) {
+		// Land and sea are stretched separately, so the coast stays put.
+		coast := max(p.Min, min(p.Max, p.Shore))
+		height = func(h float32) float64 {
+			if h < 0 {
+				return coast - (coast-p.Min)*float64(h)/float64(min(lo, -1e-6))
+			}
+			return coast + (p.Max-coast)*bend(float64(h)/float64(max(hi, 1e-6)))
+		}
+	}
 	err = m.eachRow(ctx, func(_ int, row []float32) {
 		for x, h := range row {
-			row[x] = max(low, min(high, float32(p.Min+(p.Max-p.Min)*bend(float64(h-lo)*scale))))
+			row[x] = max(low, min(high, float32(height(h))))
 		}
 	})
 	return m, err
@@ -123,6 +145,8 @@ func (p Params) shape() func(x, y float64) float64 {
 			y + strength*n.layer(102).fractal(x, y, 0.5, 3)
 	}
 	switch p.Kind {
+	case "flat":
+		return nil
 	case "hills":
 		return func(x, y float64) float64 {
 			return n.fractal(x/p.Feature, y/p.Feature, gain, octaves)
@@ -148,7 +172,7 @@ func (p Params) shape() func(x, y float64) float64 {
 			return land * (0.3 + 0.7*relief)
 		}
 	}
-	return nil
+	return p.landform(n, gain, octaves)
 }
 
 // eachRow calls f for every row, using all processors, until ctx ends.

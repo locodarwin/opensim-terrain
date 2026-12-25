@@ -9,8 +9,15 @@ import (
 	"testing"
 )
 
+// drawing is a sketch with sea in the south, then land, hills and mountains.
+const drawing = "1024s1024l1024h1024m"
+
 func params(kind string, size int) Params {
-	return Params{Kind: kind, Size: size, Seed: 7, Min: 5, Max: 90, Feature: 200, Roughness: 0.5, Step: 1}
+	p := Params{Kind: kind, Size: size, Seed: 7, Min: 5, Max: 90, Feature: 200, Roughness: 0.5, Step: 1}
+	if kind == "sketch" {
+		p.Shore, p.Sketch = 20, drawing
+	}
+	return p
 }
 
 func generate(t testing.TB, p Params) *Map {
@@ -52,7 +59,7 @@ func TestKindsFillTheHeightRange(t *testing.T) {
 }
 
 func TestSeedDecidesTheMap(t *testing.T) {
-	for _, kind := range []string{"hills", "mountains", "island"} {
+	for _, kind := range Kinds[1:] {
 		p := params(kind, 256)
 		first := generate(t, p)
 		if !slices.Equal(first.Heights, generate(t, p).Heights) {
@@ -82,10 +89,21 @@ func TestIslandIsSurroundedBySea(t *testing.T) {
 
 func TestNoJumpsBetweenNeighbours(t *testing.T) {
 	for _, kind := range Kinds {
-		m := generate(t, params(kind, 512))
+		p := params(kind, 512)
+		switch kind { // narrow land, meant to be lower than the rest
+		case "archipelago":
+			p.Min, p.Max, p.Shore = 2, 60, 20
+		case "lagoon":
+			p.Min, p.Max, p.Shore = 6, 30, 20
+		}
+		m := generate(t, p)
+		steepest := 8.0
+		if kind == "canyons" || kind == "mesas" { // they have cliffs
+			steepest = 22
+		}
 		for y := range m.H {
 			for x := 1; x < m.W; x++ {
-				if d := math.Abs(float64(m.At(x, y) - m.At(x-1, y))); d > 8 {
+				if d := math.Abs(float64(m.At(x, y) - m.At(x-1, y))); d > steepest {
 					t.Fatalf("%s: a %.1f m step at %d,%d", kind, d, x, y)
 				}
 			}
@@ -94,7 +112,10 @@ func TestNoJumpsBetweenNeighbours(t *testing.T) {
 }
 
 func TestPreviewResemblesTheMap(t *testing.T) {
-	for _, kind := range []string{"hills", "mountains", "island"} {
+	for _, kind := range Kinds {
+		if kind == "canyons" || kind == "mesas" {
+			continue // a small shift of a cliff is a big change
+		}
 		p := params(kind, 1024)
 		full := generate(t, p)
 		p.Step = 4
@@ -120,6 +141,13 @@ func TestBadParamsAreRefused(t *testing.T) {
 		"feature":   func(p *Params) { p.Feature = 0 },
 		"roughness": func(p *Params) { p.Roughness = 2 },
 		"step":      func(p *Params) { p.Step = 3 },
+		"count":     func(p *Params) { p.Count = 21 },
+		"sides":     func(p *Params) { p.Sides = "nx" },
+		"sketch":    func(p *Params) { p.Sketch = "4095s" },
+		"letters":   func(p *Params) { p.Sketch = "4096x" },
+		"long run":  func(p *Params) { p.Sketch = "99999999999999999999s" },
+		"overrun":   func(p *Params) { p.Sketch = "4096s1l" },
+		"unended":   func(p *Params) { p.Sketch = "4096s1" },
 	} {
 		p := params("hills", 256)
 		change(&p)

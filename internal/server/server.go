@@ -137,6 +137,16 @@ func parseParams(q url.Values) (terrain.Params, error) {
 	if q.Has("north") {
 		float("north", &p.North)
 	}
+	if q.Has("shore") {
+		float("shore", &p.Shore)
+	}
+	if q.Has("angle") {
+		float("angle", &p.Angle)
+	}
+	if q.Has("count") {
+		number("count", func(s string) (err error) { p.Count, err = strconv.Atoi(s); return })
+	}
+	p.Sides, p.Sketch = q.Get("sides"), q.Get("sketch")
 	if c := q.Get("curve"); c != "" {
 		for _, v := range strings.Split(c, ",") {
 			number("curve", func(string) error {

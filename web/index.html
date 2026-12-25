@@ -37,13 +37,49 @@
       <button type="button" id="save-preset">Save…</button>
       <button type="button" id="delete-preset" hidden>Delete</button>
     </div>
-    <fieldset class="choices">
+    <fieldset class="choices three" id="kinds">
       <legend>Terrain</legend>
       <label><input type="radio" name="kind" value="hills" checked>Hills</label>
       <label><input type="radio" name="kind" value="mountains">Mountains</label>
+      <label><input type="radio" name="kind" value="valley">Valley</label>
       <label><input type="radio" name="kind" value="island">Island</label>
+      <label><input type="radio" name="kind" value="archipelago">Archipelago</label>
+      <label><input type="radio" name="kind" value="lagoon">Lagoon</label>
+      <label><input type="radio" name="kind" value="coast">Coast</label>
+      <label><input type="radio" name="kind" value="volcano">Volcano</label>
+      <label><input type="radio" name="kind" value="canyons">Canyons</label>
+      <label><input type="radio" name="kind" value="mesas">Mesas</label>
+      <label><input type="radio" name="kind" value="dunes">Dunes</label>
       <label><input type="radio" name="kind" value="flat">Flat</label>
+      <label><input type="radio" name="kind" value="sketch">From a sketch</label>
     </fieldset>
+    <label class="slider" data-kinds="archipelago">Islands <output name="countOut"></output>
+      <input name="count" type="range" min="1" max="20" step="1" value="6"></label>
+    <fieldset class="choices four" data-kinds="coast">
+      <legend>Sides with land</legend>
+      <label><input type="checkbox" name="side" value="n" checked>North</label>
+      <label><input type="checkbox" name="side" value="e">East</label>
+      <label><input type="checkbox" name="side" value="s">South</label>
+      <label><input type="checkbox" name="side" value="w">West</label>
+    </fieldset>
+    <label class="slider" data-kinds="dunes valley"><span id="angle-label"></span> <output name="angleOut"></output>
+      <input name="angle" type="range" min="0" max="355" step="5" value="0"></label>
+    <div id="sketch" class="stack" data-kinds="sketch">
+      <fieldset class="choices four">
+        <legend>Paint roughly what goes where, north at the top</legend>
+        <label><input type="radio" name="ink" value="0">Sea</label>
+        <label><input type="radio" name="ink" value="1" checked>Land</label>
+        <label><input type="radio" name="ink" value="2">Hills</label>
+        <label><input type="radio" name="ink" value="3">Peaks</label>
+      </fieldset>
+      <canvas id="sketch-pad" role="img" aria-label="Sketch of the map"></canvas>
+      <label class="slider">Brush <output name="nibOut"></output>
+        <input name="nib" type="range" min="1" max="16" step="1" value="4"></label>
+      <div class="pair">
+        <button type="button" id="sketch-undo" disabled>Undo paint</button>
+        <button type="button" id="sketch-clear">All sea</button>
+      </div>
+    </div>
     <label class="row">Region size <select name="size"></select></label>
     <div class="row shaped">
       <label for="seed">Seed</label>

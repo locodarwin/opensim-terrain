@@ -3,8 +3,11 @@
 A self-hosted web app for making OpenSim terrain. Generate a map or import one,
 look around it in 3D, and download a file that loads straight into a region.
 
-- Hills, mountains, islands and flat ground at every region size OpenSim
-  supports: 256 to 4096 m, in steps of 256.
+- Twelve kinds of terrain, from hills and mountains to archipelagos, lagoons,
+  coasts, volcanoes, canyons, mesas, dunes and valleys, at every region size
+  OpenSim supports: 256 to 4096 m, in steps of 256.
+- A sketch pad: paint roughly where sea, land, hills and peaks go, and it fills in
+  the detail.
 - Presets, your own too, a page of nine seeds to pick from, a height curve, and
   sliding the land about to choose which part you get.
 - Brushes to raise, lower, smooth, flatten, roughen, erode and terrace the ground,
