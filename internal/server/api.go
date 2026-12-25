@@ -45,6 +45,10 @@ func (s *server) routes(mux *http.ServeMux) {
 		"POST /api/uploads":                          s.upload,
 		"POST /api/uploads/{id}":                     s.readUpload,
 		"DELETE /api/uploads/{id}":                   s.dropUpload,
+		"GET /api/stamps":                            s.listStamps,
+		"POST /api/stamps":                           s.addStamp,
+		"GET /api/stamps/{id}":                       s.stamp,
+		"DELETE /api/stamps/{id}":                    s.deleteStamp,
 	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := h(w, r); err != nil {
@@ -69,7 +73,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		return // the browser went away
 	case errors.As(err, &bad), errors.As(err, &worse):
 		code = http.StatusBadRequest
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoStamp):
 		code = http.StatusNotFound
 	case errors.Is(err, store.ErrConflict):
 		code = http.StatusConflict

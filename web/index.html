@@ -56,27 +56,59 @@
   </form>
 
   <form id="sculpt" class="tab" role="tabpanel" aria-labelledby="tab-sculpt" autocomplete="off" hidden>
-    <fieldset class="choices">
+    <fieldset class="choices three">
       <legend>Brush</legend>
       <label title="1"><input type="radio" name="brush" value="raise" checked>Raise</label>
       <label title="2"><input type="radio" name="brush" value="lower">Lower</label>
       <label title="3"><input type="radio" name="brush" value="smooth">Smooth</label>
       <label title="4"><input type="radio" name="brush" value="flatten">Flatten</label>
       <label title="5"><input type="radio" name="brush" value="roughen">Roughen</label>
+      <label title="6"><input type="radio" name="brush" value="ramp">Ramp</label>
+      <label title="7"><input type="radio" name="brush" value="erode">Erode</label>
+      <label title="8"><input type="radio" name="brush" value="terrace">Terrace</label>
+      <label title="9"><input type="radio" name="brush" value="clone">Clone</label>
+      <label title="0"><input type="radio" name="brush" value="restore">Restore</label>
+      <label title="-"><input type="radio" name="brush" value="stamp">Stamp</label>
     </fieldset>
-    <div id="flatten-height" hidden>
+    <div data-for="flatten" hidden>
       <div class="row"><label for="target">Flatten to</label> <span class="pair">
         <span class="unit"><input id="target" name="target" type="number" min="-100" max="4000" step="any" placeholder="Start"> m</span>
-        <button type="button" id="pick" aria-pressed="false">Pick</button></span></div>
+        <button type="button" id="pick" class="pick" aria-pressed="false">Pick</button></span></div>
       <p class="hint">Left empty, it is the height where each stroke starts. Ctrl+click the ground to pick a height.</p>
+    </div>
+    <p class="hint" data-for="ramp" hidden>Drag from where the ramp starts to where it ends. Square cuts its ends off straight.</p>
+    <p class="hint" data-for="erode" hidden>Rain wears gullies into slopes and fills hollows below them.</p>
+    <label class="row" data-for="terrace" hidden>Height of each step <span class="unit"><input name="rise" type="number" min="0.5" max="500" step="any" value="5" required> m</span></label>
+    <div data-for="clone" hidden>
+      <div class="row"><span id="source-text">Copy from</span> <button type="button" id="pick-source" class="pick" aria-pressed="false">Pick a place</button></div>
+      <label class="check"><input name="level" type="checkbox" checked> Raise or lower it to meet the ground here</label>
+      <p class="hint">Ctrl+click also picks the place.</p>
+    </div>
+    <div data-for="restore" hidden>
+      <label class="stack">Paint the ground back to <select name="past"></select></label>
+      <p class="hint" id="no-past">There are no snapshots of this map yet. Keep one under Details first.</p>
+    </div>
+    <div class="group" data-for="stamp" hidden>
+      <fieldset class="choices" id="stamps"><legend>Stamp</legend></fieldset>
+      <label class="row">Height <span class="unit"><input name="rises" type="number" min="-4000" max="4000" step="any" value="30" required> m</span></label>
+      <label class="slider">Turn <output name="turnOut"></output>
+        <input name="turn" type="range" min="0" max="345" step="15" value="0"></label>
+      <p class="hint">Press to see it, drag to move it, and let go to place it. A height below 0 turns it upside down.</p>
+      <div class="pair">
+        <button type="button" id="take" class="pick" aria-pressed="false">Copy from the map</button>
+        <button type="button" id="stamp-image">From an image…</button>
+        <button type="button" id="delete-stamp" hidden>Delete</button>
+      </div>
+      <p class="hint" id="take-hint" hidden>Set the size, then click the piece of ground to copy.</p>
+      <input id="stamp-file" type="file" hidden accept=".png,.jpg,.jpeg,.tif,.tiff,.r32,.f32,.ter">
     </div>
     <label class="slider">Size <output name="sizeOut"></output>
       <input name="size" type="range" min="1" max="10" step="any" value="5"></label>
-    <label class="slider">Strength <output name="strengthOut"></output>
+    <label class="slider" data-not="ramp stamp">Strength <output name="strengthOut"></output>
       <input name="strength" type="range" min="1" max="100" step="1" value="30"></label>
-    <label class="slider">Soft edge <output name="softOut"></output>
+    <label class="slider" data-not="ready">Soft edge <output name="softOut"></output>
       <input name="soft" type="range" min="0" max="100" step="1" value="80"></label>
-    <fieldset class="choices">
+    <fieldset class="choices" data-not="ready">
       <legend>Shape</legend>
       <label><input type="radio" name="shape" value="round" checked>Round</label>
       <label><input type="radio" name="shape" value="square">Square</label>
@@ -91,7 +123,7 @@
     <details>
       <summary>Shortcuts</summary>
       <dl>
-        <dt>1 to 5</dt><dd>Choose a brush</dd>
+        <dt>1 to 9, 0, -</dt><dd>Choose a brush</dd>
         <dt>Shift+drag</dt><dd>Lower with Raise, and the reverse</dd>
         <dt>[ and ]</dt><dd>Size</dd>
         <dt>Shift+[ and ]</dt><dd>Strength</dd>
@@ -187,6 +219,12 @@
     </form>
     <ul id="snapshots"></ul>
     <p class="hint">Restoring a snapshot can be undone.</p>
+    <form id="compare" autocomplete="off" hidden>
+      <h2>Compare</h2>
+      <label class="row">From <select name="from"></select></label>
+      <label class="row">To <select name="to"></select></label>
+      <button id="compare-button">Show what changed</button>
+    </form>
   </div>
 
   <footer>
@@ -206,6 +244,14 @@
     <button type="button" id="use" class="primary">Use this terrain</button>
     <button type="button" id="save-new">Save as a new map</button>
     <button type="button" id="cancel">Cancel</button>
+  </div>
+  <div id="comparison" hidden>
+    <div>
+      <p id="comparison-text"></p>
+      <p id="legend"><span id="most-lowered"></span><i></i><span id="most-raised"></span></p>
+      <p id="comparison-more" class="hint"></p>
+    </div>
+    <button type="button" id="stop-comparing">Stop comparing</button>
   </div>
   <p id="help">Drag to turn, right-drag to pan, scroll to zoom</p>
   <p id="status" role="status"></p>

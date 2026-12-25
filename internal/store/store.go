@@ -5,6 +5,7 @@
 //	maps/<id>/heights.r32     the map as it is now
 //	maps/<id>/snapshots/*.r32 named copies
 //	maps/<id>/history/*       one file per undo step: the tiles before and after
+//	stamps/<id>.json, .r32    shapes to press into any map
 //	tmp/                      work in progress, emptied at start
 package store
 
@@ -41,6 +42,7 @@ const (
 
 var (
 	ErrNotFound = errors.New("there is no such map")
+	ErrNoStamp  = errors.New("there is no such stamp")
 	ErrConflict = errors.New("this map was changed somewhere else, perhaps in another tab; reload the page to see it")
 )
 
@@ -112,7 +114,7 @@ func Open(dir string) (*Store, error) {
 	if err := os.RemoveAll(tmp); err != nil {
 		return nil, err
 	}
-	for _, d := range []string{filepath.Join(dir, "maps"), tmp} {
+	for _, d := range []string{filepath.Join(dir, "maps"), filepath.Join(dir, "stamps"), tmp} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}

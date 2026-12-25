@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { TILE, RANGE, chooseTiles } from './tiles.js';
 import { TILE as SAVED } from './api.js';
+import { meet } from './brush.js';
 
 const MAX_TILES = 4096;
 
@@ -15,14 +16,15 @@ const heightLookup = /* glsl */`
   uniform highp sampler2D heights;
   uniform float size;   // metres along a side
   uniform float texel;  // metres between heights
-  float heightAt(vec2 p) {
-    vec2 t = clamp(p / texel, vec2(0.0), vec2(textureSize(heights, 0) - 1));
-    ivec2 a = ivec2(t), b = min(a + 1, textureSize(heights, 0) - 1);
+  float lookUp(highp sampler2D map, vec2 p) {
+    vec2 t = clamp(p / texel, vec2(0.0), vec2(textureSize(map, 0) - 1));
+    ivec2 a = ivec2(t), b = min(a + 1, textureSize(map, 0) - 1);
     vec2 f = t - vec2(a);
     return mix(
-      mix(texelFetch(heights, a, 0).r, texelFetch(heights, ivec2(b.x, a.y), 0).r, f.x),
-      mix(texelFetch(heights, ivec2(a.x, b.y), 0).r, texelFetch(heights, b, 0).r, f.x), f.y);
-  }`;
+      mix(texelFetch(map, a, 0).r, texelFetch(map, ivec2(b.x, a.y), 0).r, f.x),
+      mix(texelFetch(map, ivec2(a.x, b.y), 0).r, texelFetch(map, b, 0).r, f.x), f.y);
+  }
+  float heightAt(vec2 p) { return lookUp(heights, p); }`;
 
 const vertexShader = /* glsl */`
   ${heightLookup}
@@ -44,6 +46,10 @@ const fragmentShader = /* glsl */`
   uniform float snow; // metres above the water where it starts
   uniform vec4 brush; // east, north, radius (0 for none), inner edge from 0 to 1
   uniform bool square;
+  uniform float turn; // of a square brush, in radians
+  uniform vec3 mark;  // a second outline: east, north, radius
+  uniform highp sampler2D change; // metres raised or lowered, for comparing
+  uniform float scale; // metres of change with the strongest colour; 0 when not comparing
   in vec2 ground;
   out vec4 color;
   float speckle(vec2 p) { // cheap variation so slopes don't look painted
@@ -70,11 +76,18 @@ const fragmentShader = /* glsl */`
     c = mix(vec3(0.74, 0.67, 0.48), c, smoothstep(1.0, 3.5, above + vary * 2.0));
     c *= mix(1.0, 0.45, smoothstep(0.0, -25.0, above));
 
+    if (scale > 0.0) {
+      float d = lookUp(change, ground);
+      c = vec3(0.62);
+      if (abs(d) >= 0.01) c = mix(c, d > 0.0 ? vec3(0.93, 0.36, 0.06) : vec3(0.08, 0.36, 0.86), 0.35 + 0.65 * min(1.0, abs(d) / scale));
+    }
+
     float sun = max(dot(n, normalize(vec3(-0.62, -0.32, 0.72))), 0.0);
     vec3 light = vec3(1.0, 0.95, 0.86) * sun * 0.78 + mix(vec3(0.27, 0.26, 0.26), vec3(0.30, 0.34, 0.39), n.z);
     c *= c * light * light;
     if (brush.z > 0.0) {
       vec2 q = (ground - brush.xy) / brush.z;
+      q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q;
       float d = square ? max(abs(q.x), abs(q.y)) : length(q);
       float pixel = max(fwidth(d), 1e-5);
       float ring = abs(d - 1.0) / pixel, inner = abs(d - brush.w) / pixel;
@@ -83,8 +96,21 @@ const fragmentShader = /* glsl */`
       c = mix(c, vec3(1.0), 1.0 - smoothstep(0.8, 1.8, ring));
       if (brush.w > 0.02 && brush.w < 0.98) c = mix(c, vec3(1.0), 0.45 * (1.0 - smoothstep(0.4, 1.2, inner)));
     }
+    if (mark.z > 0.0) {
+      float d = length(ground - mark.xy) / mark.z, pixel = max(fwidth(d), 1e-5);
+      float ring = pixel > 0.34 ? 9.0 : min(abs(d - 1.0), d) / pixel;
+      c = mix(c, vec3(0.0), 0.55 * (1.0 - smoothstep(2.0, 3.2, ring)));
+      c = mix(c, vec3(1.0, 0.72, 0.05), 1.0 - smoothstep(0.8, 1.8, ring));
+    }
     color = linearToOutputTexel(vec4(c, 1.0));
   }`;
+
+function floats(values, side) {
+  const t = new THREE.DataTexture(values, side, side, THREE.RedFormat, THREE.FloatType);
+  t.internalFormat = 'R32F';
+  t.needsUpdate = true;
+  return t;
+}
 
 export class TerrainView {
   constructor(canvas, onTurn = () => {}) {
@@ -121,6 +147,10 @@ export class TerrainView {
       snow: { value: 110 },
       brush: { value: new THREE.Vector4() },
       square: { value: false },
+      turn: { value: 0 },
+      mark: { value: new THREE.Vector3() },
+      change: { value: null },
+      scale: { value: 0 },
       eye: { value: new THREE.Vector3() },
     };
     this.ground = new THREE.Mesh(this.tiles, new THREE.ShaderMaterial({
@@ -151,10 +181,7 @@ export class TerrainView {
       old.image.data = heights;
       old.needsUpdate = true;
     } else {
-      const t = new THREE.DataTexture(heights, side, side, THREE.RedFormat, THREE.FloatType);
-      t.internalFormat = 'R32F';
-      t.needsUpdate = true;
-      this.uniforms.heights.value = t;
+      this.uniforms.heights.value = floats(heights, side);
       old?.dispose();
     }
     this.heights = heights;
@@ -163,7 +190,8 @@ export class TerrainView {
     this.setWater(this.uniforms.water.value);
     this.uniforms.size.value = size;
     this.uniforms.texel.value = texel;
-    this.ground.visible = this.sea.visible = true;
+    this.ground.visible = true;
+    this.sea.visible = !this.uniforms.scale.value; // it would tint the colours
     this.sea.scale.set(size, 1, size);
     this.sea.position.x = size / 2;
     this.sea.position.z = -size / 2;
@@ -222,6 +250,23 @@ export class TerrainView {
     this.redraw();
   }
 
+  // Colours the ground by how it changed, up to scale metres. Null stops it.
+  compare(change, scale) {
+    this.uniforms.change.value?.dispose();
+    this.uniforms.change.value = change && floats(change, this.size);
+    this.uniforms.scale.value = change ? scale : 0;
+    this.sea.visible = !change && this.ground.visible;
+    this.redraw();
+  }
+
+  // Where a point on the canvas shows ground, as [east, north, up], or null.
+  // heights can be an earlier state of the map.
+  pointAt(x, y, heights = this.heights) {
+    if (!heights || this.texel !== 1) return null;
+    const { from, along } = this.ray(x, y);
+    return meet(heights, this.size, from, along, this.low, this.high);
+  }
+
   // A picture of the view as it is on screen, without the brush.
   picture() {
     this.setBrush(null);
@@ -229,11 +274,15 @@ export class TerrainView {
     return new Promise((done) => this.renderer.domElement.toBlob(done, 'image/png'));
   }
 
-  // Draws a brush's outline on the ground, or none.
+  // Draws a brush's outline on the ground, or none. With mark it also shows
+  // another place, [east, north], at the same size.
   setBrush(b) {
     if (b) this.uniforms.brush.value.set(b.x, b.y, b.radius, b.inner);
     else this.uniforms.brush.value.z = 0;
     this.uniforms.square.value = Boolean(b?.square);
+    this.uniforms.turn.value = (b?.turn ?? 0) * Math.PI / 180;
+    if (b?.mark) this.uniforms.mark.value.set(...b.mark, b.radius);
+    else this.uniforms.mark.value.z = 0;
     this.redraw();
   }
 

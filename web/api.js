@@ -45,14 +45,19 @@ export const upload = (file) => json('POST', `api/uploads?${query({ name: file.n
 export const readUpload = (id, kind, width) => json('POST', `api/uploads/${id}`, { kind, width });
 export const dropUpload = (id) => send('DELETE', `api/uploads/${id}`).catch(() => {});
 
+export const listStamps = () => json('GET', 'api/stamps');
+export const addStamp = (file, name, data) => json('POST', `api/stamps?${query({ file, name })}`, data);
+export const deleteStamp = (id) => send('DELETE', `api/stamps/${id}`);
+export const stampValues = async (id) => new Float32Array(await (await send('GET', `api/stamps/${id}`)).arrayBuffer());
+
 export const thumbURL = (m) => `${at(m.id)}/thumb.png?${query({ rev: m.rev, water: m.water })}`;
 export const downloadURL = (id, format, name) => `${at(id)}/download?${query({ format, name })}`;
 export const projectURL = (id) => `${at(id)}/project`;
 
 // Heights come as .r32, which is little-endian, as is every platform a current
 // browser runs on.
-export async function heights(id) {
-  const res = await send('GET', `${at(id)}/heights`);
+export async function heights(id, snapshot = '') {
+  const res = await send('GET', `${at(id)}/heights?${query({ snapshot })}`);
   return { rev: Number(res.headers.get('X-Rev')), heights: new Float32Array(await res.arrayBuffer()) };
 }
 

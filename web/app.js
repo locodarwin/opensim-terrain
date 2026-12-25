@@ -7,6 +7,7 @@ import { Saver } from './saver.js';
 import { Generator } from './generator.js';
 import { Importer } from './importer.js';
 import { Sculptor } from './sculpt.js';
+import { differences } from './compare.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,6 +17,7 @@ let kept = null; // the open map's heights
 // Terrain that is on screen but not in the open map: { source, size, name, ready }.
 let draft = null;
 let request = null;
+let comparing = null; // the change at each metre, while two versions are compared
 let view;
 let sculptor;
 
@@ -48,6 +50,7 @@ function describe(size, extra = '') {
 // Shows terrain that isn't part of the open map yet. Step 1 is the real thing;
 // a higher step is a rough version to go on with.
 async function propose(source, size, name, step = 1) {
+  stopComparing();
   request?.abort();
   const mine = request = new AbortController();
   if (source.generate) importer.close();
@@ -96,13 +99,13 @@ function showDraft() {
 }
 
 function showButtons() {
-  const still = Boolean(map) && !draft && !saver.stuck;
+  const still = Boolean(map) && !draft && !comparing && !saver.stuck;
   $('undo').disabled = !still || !map.undo;
   $('redo').disabled = !still || !map.redo;
   $('undo').title = map?.undo ? `Undo ${map.undo} (Ctrl+Z)` : 'Nothing to undo';
   $('redo').title = map?.redo ? `Redo ${map.redo} (Ctrl+Shift+Z)` : 'Nothing to redo';
   $('download').disabled = $('save-project').disabled = draft ? Boolean(map) || !draft.ready : !map;
-  $('snap-button').disabled = Boolean(draft && map);
+  $('snap-button').disabled = $('compare-button').disabled = Boolean(draft && map);
   $('waiting').hidden = !(draft && map);
 }
 
@@ -119,6 +122,8 @@ function know(next) {
   fill('tags', map.tags.join(', '));
   document.title = `${map.name} - OpenSim Terrain`;
   $('snapshots').replaceChildren(...map.snapshots.map(snapshotRow));
+  showChoices();
+  sculptor.setMap(map);
   showButtons();
   showExport();
   if (changed) showLoss();
@@ -137,6 +142,8 @@ function start(params) {
   map = kept = null;
   for (const id of ['name', 'notes', 'tags', 'file-name']) $(id).value = '';
   $('snapshots').replaceChildren();
+  $('compare').hidden = true;
+  sculptor.setMap(null);
   $('saved').className = '';
   $('saved').textContent = 'Not saved yet';
   document.title = 'OpenSim Terrain';
@@ -148,6 +155,7 @@ function start(params) {
 // Puts the open map away: nothing half-done may land on the next one.
 function leave() {
   sendDetails();
+  stopComparing();
   request?.abort();
   generator.stop();
   importer.close();
@@ -248,6 +256,7 @@ function cancel() {
 // Sculpting an unsaved map saves it first, so there is something to add to.
 function beginStroke() {
   if (undoing) return false;
+  if (comparing) return status('Stop comparing first.', true);
   if (saver.stuck) return failed(saver.stuck);
   if (draft && map) return status('Use or cancel the new terrain first.', true);
   if (!map && !draft?.ready) return status('This terrain isn\'t ready yet.', true);
@@ -278,7 +287,7 @@ async function finishStroke(label, stroke) {
 
 let undoing = false;
 async function undo(redo) {
-  if (!map || sculptor.stroke || draft || undoing || !(saver.busy || (redo ? map.redo : map.undo))) return;
+  if (!map || sculptor.stroke || draft || comparing || undoing || !(saver.busy || (redo ? map.redo : map.undo))) return;
   undoing = true;
   const id = map.id;
   try {
@@ -350,6 +359,7 @@ function snapshotRow(s) {
     make('span', {}, s.name, make('small', { textContent: ago(s.created) })),
     act('Restore', async () => {
       if (draft) cancel();
+      stopComparing();
       const next = await saver.run(() => api.replaceMap(id, revs.get(id), { snapshot: s.id }));
       const { heights } = await api.heights(id);
       if (map?.id !== id) return;
@@ -377,6 +387,72 @@ $('snapshot').addEventListener('submit', async (e) => {
   } catch (err) {
     failed(err);
   }
+});
+
+// ---- Comparing two versions
+
+// Offers the snapshots and the map as it is now, keeping what was chosen.
+function showChoices() {
+  const { from, to } = $('compare').elements;
+  const latest = [...map.snapshots].reverse();
+  for (const [select, usual] of [[from, latest[0]?.id], [to, 'now']]) {
+    const was = select.dataset.map === map.id ? select.value : '';
+    select.replaceChildren(new Option('The map now', 'now'), ...latest.map((s) => new Option(s.name, s.id)));
+    select.value = was;
+    if (!select.value) select.value = usual;
+    select.dataset.map = map.id;
+  }
+  $('compare').hidden = !latest.length;
+}
+
+const amount = (n, unit) => `${n < 100 ? Number(n.toFixed(1)) : Math.round(n).toLocaleString()} ${unit}`;
+
+$('compare').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { from, to } = e.target.elements;
+  const { id } = map, turn = opening;
+  if (from.value === to.value) return status('Choose two different versions to compare.', true);
+  const names = [from, to].map((s) => (s.value === 'now' ? 'the map now' : `"${s.selectedOptions[0].text}"`));
+  status('Comparing…');
+  try {
+    const [before, after] = await Promise.all([from, to].map(async (s) => (s.value === 'now' ? kept : (await api.heights(id, s.value)).heights)));
+    if (map?.id !== id || turn !== opening || draft || sculptor.stroke) return;
+    const { change, raised, lowered, scale } = differences(before, after);
+    comparing = change;
+    view.setMap(after, map.size);
+    view.compare(change, scale);
+    $('comparison-text').textContent = `From ${names[0]} to ${names[1]}`;
+    const more = Math.max(raised.most, lowered.most) > scale ? ' or more' : '';
+    $('most-lowered').textContent = `Lowered ${scale} m${more}`;
+    $('most-raised').textContent = `Raised ${scale} m${more}`;
+    const part = (word, p) => p.area && `${word} ${amount(p.area, 'm²')} by up to ${amount(p.most, 'm')} (${amount(p.volume, 'm³')})`;
+    $('comparison-more').textContent = [part('Raised', raised), part('Lowered', lowered)].filter(Boolean).join('. ') || 'Nothing is different.';
+    $('comparison').hidden = false;
+    showButtons();
+    describe(map.size);
+  } catch (err) {
+    failed(err);
+  }
+});
+
+function stopComparing() {
+  if (!comparing) return;
+  comparing = null;
+  $('comparison').hidden = true;
+  view.compare(null);
+  view.setMap(kept, map.size);
+  showButtons();
+  describe(map.size);
+}
+$('stop-comparing').addEventListener('click', stopComparing);
+
+// Says how much the ground under the pointer changed.
+$('view').addEventListener('pointermove', (e) => {
+  if (!comparing || e.buttons) return;
+  const at = view.pointAt(e.offsetX, e.offsetY);
+  if (!at) return describe(map.size);
+  const d = comparing[Math.round(at[1]) * map.size + Math.round(at[0])];
+  status(Math.abs(d) < 0.01 ? 'Here: no change' : `Here: ${d > 0 ? 'raised' : 'lowered'} ${Math.abs(d).toFixed(2)} m`);
 });
 
 // ---- Export

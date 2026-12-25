@@ -93,25 +93,7 @@ func (g *Grid) Fit(ctx context.Context, f Fit) (*terrain.Map, int, error) {
 			}
 		})
 	} else {
-		across, up := weights(w, f.Size), weights(h, f.Size)
-		// First across each row, then up each column.
-		wide := make([]float32, f.Size*h)
-		err = terrain.Parallel(ctx, h, func(y int) {
-			line := make([]float32, w)
-			for x := range line {
-				line[x] = g.metres(at(x, y), f)
-			}
-			for x := range f.Size {
-				wide[y*f.Size+x] = across[x].of(func(i int) float32 { return line[i] })
-			}
-		})
-		if err == nil {
-			err = terrain.Parallel(ctx, f.Size, func(y int) {
-				for x := range f.Size {
-					out.Heights[y*f.Size+x] = up[y].of(func(i int) float32 { return wide[i*f.Size+x] })
-				}
-			})
-		}
+		out.Heights, err = stretch(ctx, w, h, f.Size, f.Size, func(x, y int) float32 { return g.metres(at(x, y), f) })
 	}
 	if err != nil {
 		return nil, 0, err
@@ -124,6 +106,30 @@ func (g *Grid) Fit(ctx context.Context, f Fit) (*terrain.Map, int, error) {
 		}
 	}
 	return out, limited, nil
+}
+
+// stretch resamples a w by h grid, read through at, to toW by toH.
+func stretch(ctx context.Context, w, h, toW, toH int, at func(x, y int) float32) ([]float32, error) {
+	across, up := weights(w, toW), weights(h, toH)
+	// First across each row, then up each column.
+	wide, out := make([]float32, toW*h), make([]float32, toW*toH)
+	err := terrain.Parallel(ctx, h, func(y int) {
+		line := make([]float32, w)
+		for x := range line {
+			line[x] = at(x, y)
+		}
+		for x := range toW {
+			wide[y*toW+x] = across[x].of(func(i int) float32 { return line[i] })
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, terrain.Parallel(ctx, toH, func(y int) {
+		for x := range toW {
+			out[y*toW+x] = up[y].of(func(i int) float32 { return wide[i*toW+x] })
+		}
+	})
 }
 
 func (g *Grid) metres(v float32, f Fit) float32 {
