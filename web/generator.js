@@ -1,6 +1,7 @@
 // The Generate tab: the settings that make new terrain.
 
 import * as api from './api.js';
+import { Asker } from './asker.js';
 import { make } from './library.js';
 import { curve, STRAIGHT } from './curve.js';
 import { SketchPad, decode, example } from './sketch.js';
@@ -13,7 +14,6 @@ const usual = {
 // These have their coast at the water level, so their heights go with it.
 const coastal = { archipelago: [-18, 40], coast: [-18, 50], lagoon: [-14, 10], sketch: [-18, 90] };
 const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-const PREVIEW_SIDE = 512; // heights along a side while a setting is being dragged
 
 // Settings to start from. feature is a share of the map's side.
 const PRESETS = [
@@ -46,6 +46,7 @@ export class Generator {
     this.field = this.form.elements;
     this.points = [0, 1, 2, 3].map((i) => this.field[`curve${i}`]);
     this.own = []; // saved presets
+    this.asker = new Asker((step) => this.ask(step));
     this.sides = [...this.form.querySelectorAll('[name=side]')];
     this.pad = new SketchPad($('sketch-pad'), {
       kind: () => Number(this.field.ink.value), radius: () => Number(this.field.nib.value),
@@ -171,15 +172,12 @@ export class Generator {
   // Proposes a rough map at once, then the full one when the settings stop moving.
   changed() {
     this.labels();
-    clearTimeout(this.settle);
-    this.again = false;
+    this.stop();
     const p = this.params;
     if (!this.form.checkValidity()) return this.failed(new Error('Check the highlighted setting.'));
     if (p.min > p.max) return this.failed(new Error('The lowest point is above the highest point.'));
     if (p.sides === '') return this.failed(new Error('Pick at least one side with land.'));
-    const quick = 2 ** Math.ceil(Math.log2(Math.max(1, p.size / PREVIEW_SIDE)));
-    this.show(quick);
-    if (quick > 1) this.settle = setTimeout(() => this.ask(1), 350);
+    this.asker.changed(p.size);
   }
 
   ask(step) {
@@ -187,24 +185,7 @@ export class Generator {
     return this.propose({ generate: p }, p.size, `${p.kind[0].toUpperCase()}${p.kind.slice(1)} ${p.seed}`, step);
   }
 
-  // Asks for terrain, one request at a time: while a setting is dragged, the
-  // latest value is asked for when the one before has arrived.
-  async show(step) {
-    this.again = step;
-    if (this.asking) return;
-    this.asking = true;
-    while (this.again) {
-      const now = this.again;
-      this.again = false;
-      await this.ask(now);
-    }
-    this.asking = false;
-  }
-
-  stop() {
-    clearTimeout(this.settle);
-    this.again = false;
-  }
+  stop() { this.asker.stop(); }
 
   // ---- Presets
 

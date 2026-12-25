@@ -5,6 +5,7 @@ import { TerrainView } from './view.js';
 import { Library, make, ago } from './library.js';
 import { Saver } from './saver.js';
 import { Generator } from './generator.js';
+import { Shaper } from './shape.js';
 import { Importer } from './importer.js';
 import { Sculptor } from './sculpt.js';
 import { Selector } from './select.js';
@@ -57,8 +58,9 @@ async function propose(source, size, name, step = 1) {
   stopComparing();
   request?.abort();
   const mine = request = new AbortController();
-  if (source.generate) importer.close();
-  else generator.stop();
+  if (source.upload === undefined) importer.close();
+  if (!source.generate) generator.stop();
+  if (!source.process) shaper.clear();
   draft = { source, size, name, ready: false, sent: { ...source, into: into(size) } };
   if (!map) history.replaceState(null, '', source.generate ? `#${new URLSearchParams(source.generate)}` : '#');
   showDraft();
@@ -74,7 +76,8 @@ async function propose(source, size, name, step = 1) {
     draft.ready = true;
     draft.heights = heights;
     showDraft();
-    describe(size, limited ? `. ${limited.toLocaleString()} heights were limited to what OpenSim allows, −100 to 4000 m` : '');
+    const same = source.process && heights.every((h, i) => h === kept[i]);
+    describe(size, same ? '. This changes nothing here' : limited ? `. ${limited.toLocaleString()} heights were limited to what OpenSim allows, −100 to 4000 m` : '');
   } catch (err) {
     if (mine.signal.aborted) return;
     failed(err);
@@ -214,6 +217,7 @@ function leave() {
   stopComparing();
   request?.abort();
   generator.stop();
+  shaper.clear();
   importer.close();
   saver.reset();
   draft = areas = null;
@@ -279,7 +283,10 @@ function saveNew(name) {
     if (notes || tags) next = await saver.run(() => api.setDetails(next.id, { notes, tags: tags.split(',') }));
     importer.close();
     unsent.clear();
-    if (map) areas = null;
+    if (map) {
+      areas = null;
+      shaper.clear();
+    }
     map = null;
     $('name').value = '';
     show(next, mine.heights);
@@ -297,6 +304,7 @@ async function use() {
   const next = await saver.run(() => api.replaceMap(id, revs.get(id), mine.sent));
   if (map?.id !== id) return;
   importer.close();
+  shaper.clear();
   request?.abort();
   draft = null;
   kept = mine.heights;
@@ -309,6 +317,7 @@ async function use() {
 function cancel() {
   request?.abort();
   generator.stop();
+  shaper.clear();
   importer.close();
   draft = null;
   view.setMap(kept, map.size);
@@ -402,7 +411,7 @@ for (const id of ['name', 'notes', 'tags']) {
     if (map && id === 'name' && !$('name').value.trim()) $('name').value = map.name;
   });
 }
-$('water').addEventListener('input', () => { setWater(Number($('water').value)); detail('water'); if (draft?.source.generate) generator.waterMoved(); });
+$('water').addEventListener('input', () => { setWater(Number($('water').value)); detail('water'); if (draft?.source.generate) generator.waterMoved(); else shaper.waterMoved(); });
 addEventListener('visibilitychange', () => { if (document.hidden) sendDetails(); });
 addEventListener('beforeunload', (e) => {
   sendDetails();
@@ -678,6 +687,16 @@ addEventListener('keydown', (e) => {
 });
 
 const generator = new Generator({ propose, failed: refused, sizes });
+const shaper = new Shaper({
+  propose,
+  failed: refused,
+  begin: async () => {
+    if (!beginStroke()) return null;
+    await ensureSaved();
+    await saver.idle();
+    return map;
+  },
+});
 const importer = new Importer({
   propose, sizes,
   failed: refused,

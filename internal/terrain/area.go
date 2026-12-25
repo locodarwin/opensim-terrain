@@ -22,14 +22,36 @@ func (a Area) Has(i int) bool { return a != nil && a[i>>3]>>(i&7)&1 != 0 }
 func Merge(ctx context.Context, base, next *Map, step int, blend float64, open func(i int) bool) error {
 	n := next.W
 	full := n * step
-	// How far each place is from the nearest closed one: first along its column,
-	// then, from those, in any direction.
+	away, err := distances(ctx, n, func(x, y int) bool { return !open(y*step*full + x*step) })
+	if err != nil {
+		return err
+	}
+	return Parallel(ctx, n, func(y int) {
+		for x := range n {
+			i := y*n + x
+			w := 1.0
+			if away[i] == 0 {
+				w = 0
+			} else if blend > 0 {
+				w = smoothstep(0, blend, float64(away[i])*float64(step))
+			}
+			next.Heights[i] = float32(lerp(float64(base.Heights[i]), float64(next.Heights[i]), w))
+			if w == 0 {
+				next.Heights[i] = base.Heights[i] // exactly
+			}
+		}
+	})
+}
+
+// distances says how far each place on an n by n grid is from the nearest one
+// that is in: first along its column, then, from those, in any direction.
+func distances(ctx context.Context, n int, in func(x, y int) bool) ([]float32, error) {
 	const far = 1 << 20
 	column := make([]float32, n*n)
 	err := Parallel(ctx, n, func(x int) {
 		d := float32(far)
 		for y := range n {
-			if d++; !open(y*step*full + x*step) {
+			if d++; in(x, y) {
 				d = 0
 			}
 			column[y*n+x] = d
@@ -41,22 +63,12 @@ func Merge(ctx context.Context, base, next *Map, step int, blend float64, open f
 		}
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return Parallel(ctx, n, func(y int) {
-		d := nearest(column[y*n : (y+1)*n])
-		for x := range n {
-			i := y*n + x
-			w := 1.0
-			if d[x] == 0 {
-				w = 0
-			} else if blend > 0 {
-				w = smoothstep(0, blend, math.Sqrt(d[x])*float64(step))
-			}
-			next.Heights[i] = float32(lerp(float64(base.Heights[i]), float64(next.Heights[i]), w))
-			if w == 0 {
-				next.Heights[i] = base.Heights[i] // exactly
-			}
+	return column, Parallel(ctx, n, func(y int) {
+		row := column[y*n : (y+1)*n]
+		for x, d := range nearest(row) {
+			row[x] = float32(math.Sqrt(d))
 		}
 	})
 }

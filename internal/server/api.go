@@ -199,15 +199,23 @@ func (s *server) duplicateMap(w http.ResponseWriter, r *http.Request) error {
 	return sendMap(w, m, err)
 }
 
-// source is where new terrain comes from: a generator, an uploaded file or a
-// snapshot of the same map.
+// source is where new terrain comes from: a generator, an uploaded file, a
+// snapshot of the same map, or something done to a map as it is now.
 type source struct {
 	Generate *terrain.Params `json:"generate"`
 	Upload   string          `json:"upload"`
 	Fit      *format.Fit     `json:"fit"`
 	Snapshot string          `json:"snapshot"`
+	Process  *process        `json:"process"`
 	Into     *into           `json:"into"`
 }
+
+type process struct {
+	Map string `json:"map"`
+	terrain.Process
+}
+
+var processLabels = map[string]string{"rain": "Rain erosion", "rivers": "Rivers", "beaches": "Beaches", "terraces": "Terraces"}
 
 // into says to lay the terrain into a map instead of replacing all of it.
 // Protected ground stays as it is.
@@ -305,6 +313,16 @@ func (s *server) raw(ctx context.Context, src source, mapID string, step int) (*
 			}
 		}
 		return &made{heights: m, label: label}, nil
+	case src.Process != nil:
+		if err := src.Process.Check(); err != nil {
+			return nil, badRequest(err.Error())
+		}
+		details, base, err := s.store.Heights(src.Process.Map, "")
+		if err != nil {
+			return nil, err
+		}
+		m, err := src.Process.Run(ctx, base, max(1, step))
+		return &made{heights: m, params: details.Generated, label: processLabels[src.Process.Kind]}, err
 	}
 	return nil, badRequest("the request doesn't say what terrain to use")
 }

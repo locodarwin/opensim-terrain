@@ -27,6 +27,7 @@
     <button type="button" role="tab" id="tab-generate" aria-controls="generate" aria-selected="true">Generate</button>
     <button type="button" role="tab" id="tab-sculpt" aria-controls="sculpt" aria-selected="false" tabindex="-1">Sculpt</button>
     <button type="button" role="tab" id="tab-select" aria-controls="select" aria-selected="false" tabindex="-1">Select</button>
+    <button type="button" role="tab" id="tab-shape" aria-controls="shape" aria-selected="false" tabindex="-1">Shape</button>
     <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="false" tabindex="-1">Files</button>
     <button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="false" tabindex="-1">Details</button>
   </nav>
@@ -117,6 +118,46 @@
       </div>
     </details>
     <p class="hint" id="generate-hint">Change a setting to see new terrain. Your map stays as it is until you choose to use it.</p>
+  </form>
+
+  <form id="shape" class="tab" role="tabpanel" aria-labelledby="tab-shape" autocomplete="off" hidden>
+    <fieldset class="choices">
+      <legend>Work on the whole map</legend>
+      <label><input type="radio" name="kind" value="rain">Rain erosion</label>
+      <label><input type="radio" name="kind" value="rivers">Rivers</label>
+      <label><input type="radio" name="kind" value="beaches">Beaches</label>
+      <label><input type="radio" name="kind" value="terraces">Terraces</label>
+    </fieldset>
+    <p class="hint" id="shape-hint">Pick one to see what it does to your map. Nothing changes until you choose to use it. With an area selected, it can work only there.</p>
+    <div class="group" data-kinds="rain">
+      <label class="slider">Rain <output name="rainOut"></output>
+        <input name="rain" type="range" min="5" max="100" step="5" value="40"></label>
+      <label class="slider">Valleys <output name="valleysOut"></output>
+        <input name="valleys" type="range" min="0" max="4" step="1" value="2"></label>
+      <p class="hint">Rain cuts gullies and valleys into slopes and washes the soil down onto lower ground. A lot of it can fill ponds.</p>
+    </div>
+    <div class="group" data-kinds="rivers">
+      <label class="slider">Rivers and streams <output name="countOut"></output>
+        <input name="count" type="range" min="1" max="40" step="1" value="6"></label>
+      <label class="slider">Widest <output name="widthOut"></output>
+        <input name="width" type="range" min="4" max="100" step="2" value="16"></label>
+      <label class="slider">Deepest <output name="depthOut"></output>
+        <input name="depth" type="range" min="1" max="20" step="0.5" value="3"></label>
+      <label class="check"><input type="checkbox" name="flood" checked>Cut low ground down so it holds water</label>
+      <p class="hint">Beds run where rain would collect, largest first. OpenSim has one water level for the whole region, so higher up a bed stays dry until you add water to it in-world.</p>
+    </div>
+    <div class="group" data-kinds="beaches">
+      <label class="slider">Width <output name="beachOut"></output>
+        <input name="beach" type="range" min="4" max="120" step="2" value="24"></label>
+      <label class="check"><input type="checkbox" name="cliffs" checked>Leave steep shores as they are</label>
+    </div>
+    <div class="group" data-kinds="terraces">
+      <label class="slider">Height of each <output name="riseOut"></output>
+        <input name="rise" type="range" min="1" max="50" step="1" value="8"></label>
+      <label class="slider">How level <output name="sharpOut"></output>
+        <input name="sharp" type="range" min="10" max="100" step="5" value="100"></label>
+      <p class="hint">Terraces start at the water level.</p>
+    </div>
   </form>
 
   <form id="select" class="tab" role="tabpanel" aria-labelledby="tab-select" autocomplete="off" hidden>

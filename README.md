@@ -6,6 +6,8 @@ look around it in 3D, and download a file that loads straight into a region.
 - Twelve kinds of terrain, from hills and mountains to archipelagos, lagoons,
   coasts, volcanoes, canyons, mesas, dunes and valleys, at every region size
   OpenSim supports: 256 to 4096 m, in steps of 256.
+- Rain erosion, rivers, beaches and terraces over a whole map or part of it, seen
+  before you use them.
 - A sketch pad: paint roughly where sea, land, hills and peaks go, and it fills in
   the detail.
 - Presets, your own too, a page of nine seeds to pick from, a height curve, and

@@ -65,7 +65,7 @@ under the same numbers.
 | M05 | More brushes | **Built.** Ramp, erode, terrace, clone, restore, stamps, comparing snapshots |
 | M06 | Areas and generator control | **Built.** Selections, protected areas, presets, a gallery of seeds, height curve |
 | M07 | More landforms | **Built.** Archipelago, canyons, mesas, volcano, dunes, coastline, lagoon, valley, sketch to terrain |
-| M08 | Natural processes | Rain erosion, rivers, beaches, terraces |
+| M08 | Natural processes | **Built.** Rain erosion, rivers, beaches, terraces |
 | M09 | Paths, water and building areas | Layers, then roads, rivers, lakes, building pads, ridges, cliffs, harbours |
 | M10 | Bigger exchanges | OAR archives, real-world elevation, 3D models, map pictures |
 | M11 | Whole-map tools | Move, copy and turn areas; restretch, smooth, flip, resize and combine maps; lower the edges into the sea |
@@ -76,7 +76,7 @@ under the same numbers.
 | M16 | Connected to a grid | Send to and fetch from running regions, with backups and a list of regions |
 | M17 | Sharing it | Accounts, a documented web API, a published container image |
 
-How the first seven were checked:
+How the first eight were checked:
 
 - Files load into real OpenSim 0.9.3.0 regions the right way round. `.r32` comes
   back from `terrain save` identical; `.ter` and `.raw` within their precision.
