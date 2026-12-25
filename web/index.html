@@ -32,6 +32,7 @@
     <button type="button" role="tab" id="tab-sculpt" aria-controls="sculpt" aria-selected="false" tabindex="-1">Sculpt</button>
     <button type="button" role="tab" id="tab-select" aria-controls="select" aria-selected="false" tabindex="-1">Select</button>
     <button type="button" role="tab" id="tab-layers" aria-controls="layers" aria-selected="false" tabindex="-1">Layers</button>
+    <button type="button" role="tab" id="tab-regions" aria-controls="regions" aria-selected="false" tabindex="-1">Regions</button>
     <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="false" tabindex="-1">Files</button>
     <button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="false" tabindex="-1">Details</button>
   </nav>
@@ -136,6 +137,7 @@
       <label><input type="radio" name="kind" value="roughen">Roughen</label>
       <label><input type="radio" name="kind" value="edges">Lower edges</label>
       <label><input type="radio" name="kind" value="combine">Combine</label>
+      <label><input type="radio" name="kind" value="join">Match edge</label>
       <label><input type="radio" name="kind" value="resize">Change size</label>
     </fieldset>
     <p class="hint" id="shape-hint">Pick one to see what it does to your map. Nothing changes until you choose to use it. With an area selected, it can work only there.</p>
@@ -222,6 +224,25 @@
       <label class="row" data-mode>Count its heights from <span class="unit"><input name="zero" type="number" min="-100" max="4000" step="any" placeholder="water"> m</span></label>
       <p class="hint" data-mode>At that height the other map changes nothing. Left empty, it is the water level.</p>
       <p class="note" id="other-size" hidden></p>
+    </div>
+    <div class="group" data-kinds="join">
+      <label class="stack">Neighbour <select name="next"></select></label>
+      <button type="button" id="next-file">Load its terrain from a file…</button>
+      <input type="file" id="next-choice" hidden>
+      <fieldset class="choices four">
+        <legend>It is to the</legend>
+        <label><input type="radio" name="at" value="n">North</label>
+        <label><input type="radio" name="at" value="e" checked>East</label>
+        <label><input type="radio" name="at" value="s">South</label>
+        <label><input type="radio" name="at" value="w">West</label>
+      </fieldset>
+      <label class="slider">Blend over <output name="meetOut"></output>
+        <input name="meet" type="range" min="4" max="256" step="4" value="64"></label>
+      <div class="group" id="shift-row">
+        <label class="row"><span id="shift-label"></span> <span class="unit"><input name="shift" type="number" min="-4096" max="4096" step="256" value="0" required> m</span></label>
+        <p class="hint">The two have different sizes. At 0 their corners line up. The neighbour on screen shows where it is.</p>
+      </div>
+      <p class="hint">This map changes to meet its neighbour, which stays as it is. Do the other sides one at a time.</p>
     </div>
     <div class="group" data-kinds="resize">
       <label class="row">New size <select name="newSize"></select></label>
@@ -496,6 +517,10 @@
       <button id="download" class="primary">Download</button>
       <p id="waiting" class="hint" hidden>Use or cancel the new terrain first.</p>
     </form>
+    <div id="checks" hidden>
+      <p id="checked" class="hint" role="status"></p>
+      <ul id="findings"></ul>
+    </div>
     <div id="load">
       <p class="hint">Then, in the OpenSim console with the region selected:</p>
       <div class="copy"><code id="command"></code><button type="button" data-copy="command">Copy</button></div>
@@ -544,6 +569,44 @@
       <button type="button" id="save-project">Export project</button>
     </div>
     <p class="hint">A project file holds the map with its notes, tags and snapshots. Import it here or on another copy of this app.</p>
+  </div>
+
+  <div id="regions" class="tab" role="tabpanel" aria-labelledby="tab-regions" hidden>
+    <div id="together" class="group" hidden>
+      <h2>Regions on this map</h2>
+      <p id="together-text" class="hint" role="status"></p>
+      <ul id="part-list"></ul>
+      <button type="button" id="send-parts" class="primary">Update the regions</button>
+      <button type="button" id="take-parts">Take in their changes</button>
+      <button type="button" id="release-parts">Stop editing them together</button>
+    </div>
+    <form id="divide" class="group" autocomplete="off">
+      <h2 id="divide-title">Several regions from this map</h2>
+      <p id="undivided" class="hint" hidden>A 256 m map is a single region. Make a larger one to divide it.</p>
+      <div id="divide-rest" class="group">
+        <label class="row" id="divide-size">Each is <select name="size"></select></label>
+        <fieldset class="plain">
+          <legend class="hint">South-west corner on the grid</legend>
+          <div class="pair">
+            <label>X <input name="east" type="number" min="0" max="1048576" step="1" value="1000" required></label>
+            <label>Y <input name="north" type="number" min="0" max="1048576" step="1" value="1000" required></label>
+          </div>
+        </fieldset>
+        <button class="primary">Download them as a ZIP</button>
+        <button type="button" id="make-maps">Make a map of each</button>
+        <p class="hint" id="make-hint">You can still edit them together on this one.</p>
+        <details>
+          <summary>Load commands</summary>
+          <p class="hint">Unpack the ZIP where OpenSim runs, then paste this into its console, or type <b>command-script load-commands.txt</b>.</p>
+          <div class="copy"><code id="commands"></code><button type="button" data-copy="commands">Copy</button></div>
+        </details>
+      </div>
+    </form>
+    <div class="group">
+      <h2>Side by side</h2>
+      <p class="hint">Put maps of neighbouring regions together and edit them as one landscape, across their borders.</p>
+      <button type="button" id="open-board">Arrange regions…</button>
+    </div>
   </div>
 
   <div id="details" class="tab" role="tabpanel" aria-labelledby="tab-details" hidden>
@@ -681,6 +744,7 @@
     <button type="button" id="walk-done" class="primary">Done</button>
   </section>
   <svg id="lines" hidden></svg>
+  <svg id="borders" hidden></svg>
   <svg id="path" hidden><polygon class="under"/><polygon/></svg>
   <div id="proposal" hidden>
     <p id="proposal-text"></p>
@@ -738,6 +802,23 @@
   </header>
   <div id="guide-parts"></div>
   <p class="hint" id="version"></p>
+</dialog>
+
+<dialog id="board" aria-labelledby="board-title">
+  <header>
+    <h1 id="board-title">Regions side by side</h1>
+    <span class="space"></span>
+    <button type="button" id="close-board">Close</button>
+  </header>
+  <p class="hint">Choose a map, then a + to place it there. North is up.</p>
+  <label class="row">Map to add <select id="board-map"></select></label>
+  <div id="board-field"><div id="board-ground"></div></div>
+  <form id="board-form" class="row" autocomplete="off">
+    <label>Name <input name="name" maxlength="120" placeholder="Landscape"></label>
+    <span id="board-size" class="hint" role="status"></span>
+    <button class="primary">Edit together</button>
+  </form>
+  <p id="board-problem" class="bad" role="alert"></p>
 </dialog>
 
 <dialog id="seeds" aria-labelledby="seeds-title">

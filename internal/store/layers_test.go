@@ -101,7 +101,7 @@ func TestLayersAddUpWhateverIsDone(t *testing.T) {
 			})
 		}
 	})
-	for _, k := range []string{"stroke", "undo", "redo", "draw", "change", "move", "hide", "delete", "lay", "process", "ground", "restore", "lift", "paste", "piece", "turn", "slide", "combine"} {
+	for _, k := range []string{"stroke", "undo", "redo", "draw", "change", "move", "hide", "delete", "lay", "process", "ground", "restore", "lift", "paste", "piece", "turn", "slide", "combine", "join"} {
 		n := 0
 		for _, d := range did {
 			n += d[k]
@@ -142,7 +142,7 @@ func doAnything(t *testing.T, seed uint64, did map[string]int) {
 			s = open(t, dir)
 		}
 		rev := m.Rev
-		what := []string{"stroke", "stroke", "undo", "undo", "redo", "draw", "draw", "change", "change", "move", "hide", "delete", "protect", "select", "lay", "process", "ground", "snapshot", "restore", "lift", "paste", "piece", "turn", "turn", "slide", "combine", "unprotect"}[r.IntN(27)]
+		what := []string{"stroke", "stroke", "undo", "undo", "redo", "draw", "draw", "change", "change", "move", "hide", "delete", "protect", "select", "lay", "process", "ground", "snapshot", "restore", "lift", "paste", "piece", "turn", "turn", "slide", "combine", "join", "unprotect"}[r.IntN(28)]
 		id := pick("")
 		switch what {
 		case "stroke":
@@ -244,7 +244,7 @@ func doAnything(t *testing.T, seed uint64, did map[string]int) {
 			clip, at := must[Clip](t)(s.Copy(ctx, m.ID)), spot()
 			m = restack(t, s, m, func(l *Stack) error { _, err := l.Paste(clip.ID, at); return err })
 		case "piece":
-			i := slices.IndexFunc(m.Layers, func(l Layer) bool { return l.Piece != "" })
+			i := slices.IndexFunc(m.Layers, func(l Layer) bool { return l.Kind == Feature && l.Piece != "" })
 			if i < 0 {
 				continue
 			}
@@ -274,6 +274,16 @@ func doAnything(t *testing.T, seed uint64, did map[string]int) {
 			h, _ := hills(t, uint64(i), 256)
 			p := terrain.Process{Kind: "combine", Mode: "highest", Strength: 0.5}
 			m = restack(t, s, m, func(l *Stack) error { return l.Combine(p, &Map{Name: "Other"}, h, m.Areas.Selected, 5) })
+		case "join":
+			if len(m.Layers) > 12 {
+				continue
+			}
+			h, _ := hills(t, uint64(i), 256)
+			p := terrain.Process{Kind: "join", Sides: "nesw"[i%4 : i%4+1], Width: 40}
+			shift := r.IntN(2) * 100
+			m = restack(t, s, m, func(l *Stack) error {
+				return l.Join(p, &Map{Name: "Next"}, h, shift, m.Areas.Selected, 5)
+			})
 		case "unprotect":
 			m = must[*Map](t)(s.SetArea(m.ID, Protected, nil))
 			continue

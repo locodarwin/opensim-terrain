@@ -158,6 +158,32 @@ func (t *Stack) Combine(p terrain.Process, m *Map, with *terrain.Map, within boo
 	return nil
 }
 
+// Join brings one edge of this map to that of a neighbour. shift is how many
+// metres further along the edge the neighbour starts.
+func (t *Stack) Join(p terrain.Process, m *Map, neighbour *terrain.Map, shift int, within bool, blend float64) error {
+	if m.ID == t.m.ID {
+		return bad("choose another map as the neighbour")
+	}
+	if err := p.Check(); err != nil {
+		return bad("%v", err)
+	}
+	edge, err := terrain.Beside(t.m.Size, p.Sides, neighbour, shift)
+	if err != nil {
+		return bad("%v", err)
+	}
+	if err := t.Process(p, CleanName("Matched to "+m.Name), within, blend); err != nil {
+		return err
+	}
+	piece, err := terrain.NewPiece(t.ctx, edge)
+	if err != nil {
+		return err
+	}
+	l := &t.layers[len(t.layers)-1]
+	l.Piece = newID() + ".piece"
+	t.fresh[l.Piece] = piece
+	return nil
+}
+
 // ---- Moving everything at once
 
 // near is how far a moved layer may be off, in metres, before it is kept as the

@@ -16,6 +16,8 @@ import { differences } from './compare.js';
 import { MiniMap } from './minimap.js';
 import { Measurer } from './measure.js';
 import { Look } from './look.js';
+import { Regions } from './regions.js';
+import { Checks } from './checks.js';
 import { help } from './help.js';
 import { Walk } from './walk.js';
 import { Touch } from './touch.js';
@@ -43,6 +45,8 @@ let minimap;
 let measurer;
 let look;
 let walk;
+let regions;
+let checks;
 
 const sizes = [];
 for (let s = 256; s <= 4096; s += 256) sizes.push(new Option(`${s} × ${s} m`, s));
@@ -224,9 +228,11 @@ function know(next) {
   drawer.setMap(map);
   layers.setMap(map);
   look.setMap(map);
+  regions.show();
   showButtons();
   showExport();
   if (changed) showLoss();
+  checks.show();
 }
 
 function setWater(level) {
@@ -247,6 +253,9 @@ function start(params) {
   drawer.setMap(null);
   layers.setMap(null);
   look.setMap(null);
+  regions.forget();
+  regions.show();
+  checks.show();
   $('saved').className = '';
   $('saved').textContent = 'Not saved yet';
   document.title = 'OpenSim Terrain';
@@ -303,6 +312,7 @@ async function open(id) {
 function show(next, heights) {
   opening++;
   draft = null;
+  regions.forget();
   kept = heights;
   view.setMap(kept, next.size);
   history.replaceState(null, '', `#map=${next.id}`);
@@ -786,6 +796,8 @@ function choose(tab) {
   }
   if (tab.id === 'tab-files') showLoss();
   if (!view) return;
+  if (tab.id === 'tab-files') checks.show();
+  if (tab.id === 'tab-regions') regions.show();
   measurer.use(false);
   const chosen = { 'tab-sculpt': sculptor, 'tab-select': selector, 'tab-draw': drawer }[tab.id];
   generator.setSliding(false);
@@ -894,12 +906,30 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
+// Shows the neighbour that an edge is matched to.
+let besideTurn = 0, besideKept = { heights: null };
+async function showBeside(next, side, shift) {
+  const turn = ++besideTurn;
+  if (!next) return view?.setBeside(null);
+  try {
+    if (besideKept.id !== next.id || besideKept.rev !== next.rev) {
+      const { rev, heights } = await api.heights(next.id);
+      besideKept = { id: next.id, rev, heights };
+    }
+    if (turn !== besideTurn) return;
+    view.setBeside(besideKept.heights, next.size, ...{ e: [map.size, shift], w: [-next.size, shift], n: [shift, map.size], s: [shift, -next.size] }[side]);
+  } catch (err) {
+    if (turn === besideTurn) failed(err);
+  }
+}
+
 const generator = new Generator({ propose, failed: refused, sizes });
 const shaper = new Shaper({
   propose, sizes,
   turn: turnMap,
   range: () => [view.low, view.high],
   failed: refused,
+  beside: showBeside,
   begin: async () => {
     if (!beginStroke()) return null;
     await ensureSaved();
@@ -944,6 +974,7 @@ try {
     measurer?.place();
     minimap?.place();
     look?.place();
+    regions?.place();
     $('compass').firstElementChild.setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
   }, () => {
     minimap?.changed();
@@ -984,6 +1015,23 @@ if (view) {
     save: async (views) => {
       const { id } = map, next = await saver.run(() => api.setDetails(id, { views }));
       if (map?.id === id) know(next);
+    },
+  });
+  checks = new Checks({ view, map: () => map, failed });
+  regions = new Regions({
+    view, failed, save, know, open,
+    map: () => map,
+    rev: (id) => revs.get(id),
+    size: () => map?.size ?? draft?.size ?? view.size,
+    say: status,
+    ready: async () => {
+      if (draft && map) throw new Error('Use or cancel the new terrain first.');
+      await ensureSaved();
+      await saver.idle();
+    },
+    run: (job) => {
+      const over = beginSlow('Working…');
+      return saver.run(job).finally(over);
     },
   });
   walk = new Walk(view, (on) => { if (on) for (const tool of [sculptor, selector]) tool.cancel?.(); });

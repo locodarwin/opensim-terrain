@@ -44,6 +44,13 @@ export const addSnapshot = (id, name) => json('POST', `${at(id)}/snapshots`, { n
 export const deleteSnapshot = (id, snapshot) => json('DELETE', `${at(id)}/snapshots/${snapshot}`);
 export const copyGround = (id) => json('POST', `${at(id)}/copy`);
 export const loss = (id, format) => json('GET', `${at(id)}/loss?${query({ format })}`);
+export const check = (id) => json('GET', `${at(id)}/check`);
+export const regions = (id, options) => json('GET', `${at(id)}/regions?${query(options)}`);
+export const regionsURL = (id, options) => `${at(id)}/regions.zip?${query(options)}`;
+export const split = (id, rev, size, name) => json('POST', `${at(id)}/split`, { rev, size, name });
+export const parts = (id) => json('GET', `${at(id)}/parts`);
+export const syncParts = (id, rev, action, force) => json('POST', `${at(id)}/parts`, { rev, do: action, force });
+export const landscape = (name, water, parts) => json('POST', 'api/landscapes', { name, water, parts });
 export const upload = (file, signal) => json('POST', `api/uploads?${query({ name: file.name })}`, file, { signal });
 export const job = async (name) => (await json('GET', `api/jobs/${name}`)).done;
 export const about = () => json('GET', 'api/about');

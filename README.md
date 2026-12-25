@@ -42,6 +42,10 @@ look around it in 3D, and download a file that loads straight into a region.
   versions of a map can be compared, with the changes in colour.
 - Imports `.r32`, `.raw`, `.r16`, `.ter`, `.png`, `.jpg` and `.tif`, including
   32-bit elevation files, and fits them to a region.
+- Divides a large map into several regions, as a ZIP with a load command for each.
+  Neighbouring regions can be edited side by side as one landscape, and the edge of
+  a map can be matched to the region next to it.
+- Checks a map for spikes, sheer drops and heights out of range before you use it.
 - Takes the terrain of any region out of an `.oar` archive.
 - Turns real places into regions: open a GeoTIFF or `.hgt` elevation file, drag a
   square over the part you want and choose its scale.
@@ -66,7 +70,7 @@ docker build -t opensim-terrain .
 docker run --rm -p 127.0.0.1:8347:8347 -v terrain-maps:/data opensim-terrain
 ```
 
-Then open http://127.0.0.1:8347/ in a current desktop browser.
+Then open http://127.0.0.1:8347/ in a current browser.
 
 If it runs on another machine that you reach over SSH, forward the port from
 your own computer first, then open the same address there:

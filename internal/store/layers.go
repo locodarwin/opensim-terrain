@@ -35,7 +35,7 @@ type Layer struct {
 	Mask    string           `json:"mask,omitempty"`  // the only places it may change, if not everywhere
 	Blend   float64          `json:"blend,omitempty"` // metres to fade in over from the edge of those
 	With    string           `json:"with,omitempty"`  // the other map that a process combines this one with
-	Piece   string           `json:"piece,omitempty"` // the ground that a feature puts down
+	Piece   string           `json:"piece,omitempty"` // the ground that a feature puts down, or a neighbour's edge
 	From    *terrain.Params  `json:"from,omitempty"`  // the settings that made the ground
 	Process *terrain.Process `json:"process,omitempty"`
 	Feature *terrain.Feature `json:"feature,omitempty"`
@@ -561,6 +561,13 @@ func (t *Stack) apply(h *terrain.Map, l Layer, full *terrain.Map) (*terrain.Map,
 				return nil, err
 			}
 		}
+		if l.Piece != "" {
+			edge, err := t.piece(l.Piece)
+			if err != nil {
+				return nil, err
+			}
+			p.Edge = edge.Map
+		}
 		if next, err = p.Run(t.ctx, full, t.step); err != nil {
 			return nil, err
 		}
@@ -966,7 +973,7 @@ func checkLayers(layers []Layer) error {
 			ok && !(live && l.File == "") && !file.MatchString(l.File), !ok && l.File != "",
 			l.Kind == Process && (l.Process == nil || l.Process.Check() != nil),
 			(l.With != "") != (l.Kind == Process && l.Process.Kind == "combine"), l.With != "" && !validFile[Terrain].MatchString(l.With),
-			(l.Piece != "") != (l.Kind == Feature && l.Feature != nil && l.Feature.Kind == "piece"), l.Piece != "" && !validFile["piece"].MatchString(l.Piece),
+			(l.Piece != "") != (l.Kind == Feature && l.Feature != nil && l.Feature.Kind == "piece" || l.Kind == Process && l.Process.Kind == "join"), l.Piece != "" && !validFile["piece"].MatchString(l.Piece),
 			l.Kind == Feature && (l.Feature == nil || l.Feature.Check() != nil),
 			!ok && l.Kind != Process && l.Kind != Feature:
 			return broken

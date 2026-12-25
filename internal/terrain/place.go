@@ -90,15 +90,17 @@ func (p Placement) Old(x, y int) bool {
 // Process turns the settings that name a side.
 func (p Placement) Process(q Process) Process {
 	const around = "nesw"
-	sides := ""
-	for _, s := range q.Sides {
-		i := strings.IndexRune(around, s) + p.Turn
-		if p.FlipEW && i%2 == 1 || p.FlipNS && i%2 == 0 {
-			i += 2
+	turn := func(sides string) (out string) {
+		for _, s := range sides {
+			i := strings.IndexRune(around, s) + p.Turn
+			if p.FlipEW && i%2 == 1 || p.FlipNS && i%2 == 0 {
+				i += 2
+			}
+			out += around[i%4 : i%4+1]
 		}
-		sides += around[i%4 : i%4+1]
+		return out
 	}
-	q.Sides = sides
+	q.Sides, q.Hold = turn(q.Sides), turn(q.Hold)
 	return q
 }
 

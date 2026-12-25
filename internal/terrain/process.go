@@ -10,7 +10,7 @@ import (
 )
 
 // Processes lists what Process.Kind can be.
-var Processes = []string{"rain", "rivers", "beaches", "terraces", "heights", "smooth", "roughen", "edges", "combine", "fill"}
+var Processes = []string{"rain", "rivers", "beaches", "terraces", "heights", "smooth", "roughen", "edges", "combine", "join", "fill"}
 
 // Process is something that works on a whole map: weather, water or a new
 // shape. Each kind uses only some of the settings.
@@ -31,13 +31,16 @@ type Process struct {
 	Low   float64 `json:"low,omitempty"`
 	High  float64 `json:"high,omitempty"`
 	Seed  uint64  `json:"seed,omitempty"`  // roughen, edges
-	Sides string  `json:"sides,omitempty"` // edges: which, of n, e, s and w
+	Sides string  `json:"sides,omitempty"` // edges: which, of n, e, s and w; join: one of them
+	Hold  string  `json:"hold,omitempty"`  // join: sides that stay as they are
 	Mode  string  `json:"mode,omitempty"`  // combine: add, subtract, highest, lowest or blend
 	Level float64 `json:"level,omitempty"` // combine: the height that adds nothing
 
-	// The places it may change, if not everywhere, and the map to combine with.
+	// The places it may change, if not everywhere, the map to combine with, and
+	// the heights just past the side to join, one row of them.
 	Open func(i int) bool `json:"-"`
 	With *Map             `json:"-"`
+	Edge *Map             `json:"-"`
 }
 
 // Check reports the first problem with p.
@@ -94,6 +97,13 @@ func (p Process) Check() error {
 		if p.Sides == "" || strings.Trim(p.Sides, "nesw") != "" || len(p.Sides) > 4 {
 			return errors.New("choose which edges to lower")
 		}
+	case "join":
+		if opposite[p.Sides] == "" || strings.Trim(p.Hold, "nesw") != "" || len(p.Hold) > 4 {
+			return errors.New("choose which side the neighbour is on")
+		}
+		if !in(p.Width, 1, 2048) {
+			return errors.New("the blend can be 1 to 2048 m wide")
+		}
 	case "combine":
 		if !slices.Contains([]string{"add", "subtract", "highest", "lowest", "blend"}, p.Mode) {
 			return errors.New("unknown way to combine")
@@ -138,6 +148,8 @@ func (p Process) Run(ctx context.Context, base *Map, step int) (*Map, error) {
 		err = p.edges(ctx, out, step)
 	case "combine":
 		err = p.combine(ctx, out, step)
+	case "join":
+		err = p.join(ctx, base, out, step)
 	case "fill":
 		err = p.fill(out, step)
 	}

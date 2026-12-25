@@ -94,7 +94,7 @@ export class TerrainView {
     // The map, and copies of it on every side as if in a mirror, so that they
     // meet it at its edges.
     this.pieces = [];
-    for (const [east, north] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const piece = (east, north, own = {}) => {
       const tiles = new THREE.InstancedBufferGeometry();
       tiles.index = this.grid.index;
       tiles.setAttribute('position', this.grid.getAttribute('position'));
@@ -102,14 +102,18 @@ export class TerrainView {
       data.setUsage(THREE.DynamicDrawUsage);
       tiles.setAttribute('tile', data);
       const uniforms = {
-        ...this.uniforms, origin: { value: new THREE.Vector2() }, mirrored: { value: new THREE.Vector2(east, north) }, aside: { value: east || north ? 1 : 0 },
+        ...this.uniforms, origin: { value: new THREE.Vector2() }, mirrored: { value: new THREE.Vector2(east, north) }, aside: { value: east || north ? 1 : 0 }, ...own,
       };
       const mesh = new THREE.Mesh(tiles, material(glsl.groundVertex, glsl.groundFragment, {}, uniforms));
       mesh.frustumCulled = false; // chooseTiles does it, tile by tile
       mesh.visible = false;
       this.scene.add(mesh);
-      this.pieces.push({ mesh, tiles, data, east, north, origin: uniforms.origin.value });
-    }
+      return { mesh, tiles, data, east, north, origin: uniforms.origin.value, uniforms };
+    };
+    for (const at of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) this.pieces.push(piece(...at));
+    // Another map, beside this one.
+    this.beside = piece(0, 0, { aside: { value: 1 }, heights: { value: null }, size: { value: 256 }, texel: { value: 1 }, shadows: { value: false }, scale: { value: 0 } });
+    this.beside.shown = false;
     this.ground = this.pieces[0].mesh;
     this.tiles = this.pieces[0].tiles;
 
@@ -383,12 +387,34 @@ export class TerrainView {
     this.redraw();
   }
 
+  // Shows another map next to this one, with its south-west corner some metres
+  // from this one's. Without heights it goes away.
+  setBeside(heights, size, east, north) {
+    const { beside } = this, { uniforms: u } = beside;
+    if (!heights && !beside.shown) return;
+    if (u.heights.value?.image.data !== heights) {
+      u.heights.value?.dispose();
+      u.heights.value = heights && floats(heights, size);
+      beside.low = Infinity;
+      beside.high = -Infinity;
+      for (const h of heights ?? []) {
+        if (h < beside.low) beside.low = h;
+        if (h > beside.high) beside.high = h;
+      }
+    }
+    beside.shown = beside.mesh.visible = Boolean(heights);
+    beside.size = u.size.value = size ?? 256;
+    if (heights) beside.origin.set(east, north);
+    this.surround();
+    this.redraw();
+  }
+
   // The sea would tint the colours that mean something.
   showSea() { this.sea.visible = this.ground.visible && !this.uniforms.scale.value && ![1, 2].includes(this.uniforms.tint.value); }
 
   // What is past the map's edges. Someone who stands there sees the sea.
   surround() {
-    const beyond = this.show.beyond === 'none' && this.standing ? 'sea' : this.show.beyond, { size } = this;
+    const beyond = this.beside.shown || (this.show.beyond === 'none' && this.standing) ? 'sea' : this.show.beyond, { size } = this;
     if (!size) return;
     this.beyond = beyond;
     for (const p of this.pieces.slice(1)) p.mesh.visible = beyond === 'land';
@@ -554,6 +580,16 @@ export class TerrainView {
     this.redraw();
   }
 
+  // Goes close to a place.
+  visit(east, north) {
+    const { camera, controls } = this, near = 90 / (this.top ? CLOSER : 1);
+    this.lookAt(east, north);
+    const out = camera.position.clone().sub(controls.target);
+    if (out.length() > near) camera.position.copy(controls.target).add(out.setLength(near));
+    controls.update();
+    this.redraw();
+  }
+
   // Where the camera is, for going back to it. Lengths are shares of the map,
   // so it still fits if the size changes.
   place() {
@@ -692,11 +728,11 @@ export class TerrainView {
   choose(camera) {
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const [x0, y0, up] = this.uniforms.eye.value.toArray();
-    for (const { mesh, tiles, data, origin } of this.pieces) {
+    for (const { mesh, tiles, data, origin, size = this.size, low = this.low, high = this.high } of [...this.pieces, this.beside]) {
       if (!mesh.visible) continue;
-      tiles.instanceCount = chooseTiles(this.size, [x0 - origin.x, y0 - origin.y, up], (x, y, span) => {
-        this.box.min.set(x + origin.x, this.low, -y - origin.y - span);
-        this.box.max.set(x + origin.x + span, this.high, -y - origin.y);
+      tiles.instanceCount = chooseTiles(size, [x0 - origin.x, y0 - origin.y, up], (x, y, span) => {
+        this.box.min.set(x + origin.x, low, -y - origin.y - span);
+        this.box.max.set(x + origin.x + span, high, -y - origin.y);
         return this.frustum.intersectsBox(this.box);
       }, data.array);
       data.needsUpdate = true;

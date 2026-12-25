@@ -42,6 +42,13 @@ func (s *server) routes(mux *http.ServeMux) {
 		"DELETE /api/maps/{id}/snapshots/{snapshot}": s.deleteSnapshot,
 		"GET /api/maps/{id}/download":                s.download,
 		"GET /api/maps/{id}/loss":                    s.loss,
+		"GET /api/maps/{id}/check":                   s.check,
+		"GET /api/maps/{id}/regions":                 s.regions,
+		"GET /api/maps/{id}/regions.zip":             s.regionsZIP,
+		"POST /api/maps/{id}/split":                  s.split,
+		"GET /api/maps/{id}/parts":                   s.parts,
+		"POST /api/maps/{id}/parts":                  s.syncParts,
+		"POST /api/landscapes":                       s.landscape,
 		"GET /api/maps/{id}/picture":                 s.picture,
 		"GET /api/maps/{id}/model":                   s.model,
 		"GET /api/uploads/{id}/picture.jpg":          s.uploadPicture,
@@ -135,8 +142,9 @@ type mapView struct {
 	Areas     store.Areas      `json:"areas"`
 	Views     []store.View     `json:"views"`
 	Soil      *store.Soil      `json:"soil,omitempty"`
-	Layers    []layerView      `json:"layers"` // from the bottom up
-	Undo      string           `json:"undo"`   // what undoing would take back; empty for nothing
+	Parts     []store.Part     `json:"parts,omitempty"` // the maps this one is a landscape of
+	Layers    []layerView      `json:"layers"`          // from the bottom up
+	Undo      string           `json:"undo"`            // what undoing would take back; empty for nothing
 	Redo      string           `json:"redo"`
 }
 
@@ -147,14 +155,19 @@ type layerView struct {
 	Name    string           `json:"name"`
 	Hidden  bool             `json:"hidden,omitempty"`
 	Partial bool             `json:"partial,omitempty"` // it was kept out of part of the map
+	Joins   string           `json:"joins,omitempty"`   // the side that it matches to a neighbour
 	Feature *terrain.Feature `json:"feature,omitempty"`
 }
 
 func view(m *store.Map) mapView {
 	v := mapView{ID: m.ID, Name: m.Name, Notes: m.Notes, Tags: m.Tags, Size: m.Size, Water: m.Water,
-		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots, Areas: m.Areas, Views: m.Views, Soil: m.Soil}
+		Created: m.Created, Updated: m.Updated, Trashed: m.Trashed, Rev: m.Rev, Generated: m.Generated, Snapshots: m.Snapshots, Areas: m.Areas, Views: m.Views, Soil: m.Soil, Parts: m.Parts}
 	for _, l := range m.Layers {
-		v.Layers = append(v.Layers, layerView{l.ID, l.Kind, l.Name, l.Hidden, l.Mask != "", l.Feature})
+		joins := ""
+		if l.Kind == store.Process && l.Process.Kind == "join" && !l.Hidden {
+			joins = l.Process.Sides
+		}
+		v.Layers = append(v.Layers, layerView{l.ID, l.Kind, l.Name, l.Hidden, l.Mask != "", joins, l.Feature})
 	}
 	if m.Done > 0 {
 		v.Undo = m.History[m.Done-1].Label
@@ -239,7 +252,8 @@ type source struct {
 
 type process struct {
 	Map   string `json:"map"`
-	Other string `json:"other"` // the map to combine it with
+	Other string `json:"other"` // the map to combine it with, or its neighbour
+	Shift int    `json:"shift"` // how many metres further along the edge the neighbour starts
 	terrain.Process
 }
 
@@ -335,15 +349,20 @@ func (s *server) put(ctx context.Context, src source, step int) (change func(*st
 	case src.Resize != nil:
 		p, pad, err := src.Resize.placement()
 		return func(l *store.Stack) (string, error) { return "moving the land", l.Place(p, pad) }, nil, err
-	case src.Process != nil && src.Process.Kind == "combine":
+	case src.Process != nil && (src.Process.Kind == "combine" || src.Process.Kind == "join"):
 		// Read before the first map is locked, or two of these could wait for
 		// each other.
 		other, with, err := s.store.Heights(src.Process.Other, "")
 		if errors.Is(err, store.ErrNotFound) {
-			err = badRequest("choose a map to combine this one with")
+			err = badRequest("choose the other map")
 		}
 		if err != nil {
 			return nil, nil, err
+		}
+		if src.Process.Kind == "join" {
+			return func(l *store.Stack) (string, error) {
+				return "matching a neighbour", l.Join(src.Process.Process, other, with, src.Process.Shift, in.Within, in.Blend)
+			}, nil, nil
 		}
 		return func(l *store.Stack) (string, error) {
 			return "combining two maps", l.Combine(src.Process.Process, other, with, in.Within, in.Blend)

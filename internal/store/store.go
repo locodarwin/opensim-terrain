@@ -76,8 +76,10 @@ type Map struct {
 	Snapshots []Snapshot      `json:"snapshots"`
 	Areas     Areas           `json:"areas"`
 	Views     []View          `json:"views,omitempty"`
-	Soil      *Soil           `json:"soil,omitempty"` // nil until it is changed
-	Layers    []Layer         `json:"layers"`         // from the bottom up; never empty
+	Parts     []Part          `json:"parts,omitempty"`  // the maps that this one is a landscape of
+	Synced    int             `json:"synced,omitempty"` // the revision that last went to them, or came from them
+	Soil      *Soil           `json:"soil,omitempty"`   // nil until it is changed
+	Layers    []Layer         `json:"layers"`           // from the bottom up; never empty
 	History   []Step          `json:"history"`
 	Done      int             `json:"done"` // how many of History are in effect; the rest can be redone
 	NextStep  int             `json:"nextStep"`
@@ -500,6 +502,7 @@ func (s *Store) Duplicate(id string) (*Map, error) {
 		c.Created = time.Now().UTC()
 		c.Updated, c.Trashed = c.Created, nil
 		c.Rev, c.Done, c.NextStep, c.Last = 1, 0, 0, nil
+		c.Parts, c.Synced = nil, 0 // the regions stay with the first one
 		var err error
 		out, err = s.add(&c, func(dir string) error {
 			files, err := s.files(m)
