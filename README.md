@@ -20,14 +20,21 @@ Or in a container, with Docker or Podman:
 
 ```sh
 docker build -t opensim-terrain .
-docker run --rm -p 127.0.0.1:8080:8080 opensim-terrain
+docker run --rm -p 127.0.0.1:8347:8347 opensim-terrain
 ```
 
-Then open http://127.0.0.1:8080/ in a current desktop browser.
+Then open http://127.0.0.1:8347/ in a current desktop browser.
+
+If it runs on another machine that you reach over SSH, forward the port from
+your own computer first, then open the same address there:
+
+```sh
+ssh -L 8347:127.0.0.1:8347 <that machine>
+```
 
 | Setting | Meaning |
 | --- | --- |
-| `-addr` or `TERRAIN_ADDR` | Where to listen. Only this machine can connect by default (`127.0.0.1:8080`). Use `0.0.0.0:8080` to let others in. |
+| `-addr` or `TERRAIN_ADDR` | Where to listen. Only this machine can connect by default (`127.0.0.1:8347`). Use `0.0.0.0:8347` to let others in. |
 | `TERRAIN_PASSWORD` | Ask visitors for this password. Any user name works. |
 
 A password sent over plain HTTP can be read on the way, so put the app behind an

@@ -26,7 +26,7 @@ func main() {
 }
 
 func run() error {
-	addr := flag.String("addr", envOr("TERRAIN_ADDR", "127.0.0.1:8080"), "address to listen on (TERRAIN_ADDR)")
+	addr := flag.String("addr", envOr("TERRAIN_ADDR", "127.0.0.1:8347"), "address to listen on (TERRAIN_ADDR)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: opensim-terrain [-addr host:port]\n\n"+
 			"Set TERRAIN_PASSWORD to ask visitors for a password.\n\n")
