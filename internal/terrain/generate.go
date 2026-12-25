@@ -16,14 +16,15 @@ var Kinds = []string{"flat", "hills", "mountains", "island"}
 
 // Params describes a generated map. The same Params always give the same map.
 type Params struct {
-	Kind      string
-	Size      int
-	Seed      uint64
-	Min, Max  float64 // lowest and highest heights, in metres; flat uses Min
-	Feature   float64 // distance between large features, in metres
-	Roughness float64 // 0 is smooth, 1 is rugged
+	Kind      string  `json:"kind"`
+	Size      int     `json:"size"`
+	Seed      uint64  `json:"seed"`
+	Min       float64 `json:"min"` // the lowest height, in metres; flat uses only this
+	Max       float64 `json:"max"`
+	Feature   float64 `json:"feature"`   // distance between large features, in metres
+	Roughness float64 `json:"roughness"` // 0 is smooth, 1 is rugged
 	// Step samples every Step metres for a quick preview. 1 is the full map.
-	Step int
+	Step int `json:"-"`
 }
 
 // Check reports the first problem with p.
@@ -128,16 +129,21 @@ func (p Params) shape() func(x, y float64) float64 {
 
 // eachRow calls f for every row, using all processors, until ctx ends.
 func (m *Map) eachRow(ctx context.Context, f func(y int, row []float32)) error {
+	return Parallel(ctx, m.H, func(y int) { f(y, m.Heights[y*m.W:(y+1)*m.W]) })
+}
+
+// Parallel calls f for 0 to n-1, using all processors, until ctx ends.
+func Parallel(ctx context.Context, n int, f func(i int)) error {
 	var next atomic.Int64
 	var wg sync.WaitGroup
-	for range runtime.GOMAXPROCS(0) {
+	for range min(n, runtime.GOMAXPROCS(0)) {
 		wg.Go(func() {
 			for ctx.Err() == nil {
-				y := int(next.Add(1)) - 1
-				if y >= m.H {
+				i := int(next.Add(1)) - 1
+				if i >= n {
 					return
 				}
-				f(y, m.Heights[y*m.W:(y+1)*m.W])
+				f(i)
 			}
 		})
 	}

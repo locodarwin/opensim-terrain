@@ -17,35 +17,52 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/locodarwin/opensim-terrain/internal/store"
 	"github.com/locodarwin/opensim-terrain/internal/terrain"
 )
 
-// maxGenerating bounds memory: a 4096 map takes 64 MiB while it is sent.
-const maxGenerating = 4
+// maxBusy bounds memory: work on a 4096 map can take a few times 64 MiB.
+const maxBusy = 4
 
 type server struct {
-	generating chan struct{}
+	store   *store.Store
+	uploads uploads
+	busy    chan struct{} // held by requests that work on whole maps
 }
 
-// New returns the app's handler. With a password, every request except the
-// health check needs it; the user name is ignored.
-func New(files fs.FS, password string) (http.Handler, error) {
+// New returns the app's handler, which keeps maps in st. With a password,
+// every request except the health check needs it; the user name is ignored.
+func New(files fs.FS, st *store.Store, password string) (http.Handler, error) {
 	static, err := loadStatic(files)
 	if err != nil {
 		return nil, err
 	}
-	s := &server{generating: make(chan struct{}, maxGenerating)}
+	s := &server{store: st, uploads: uploads{dir: st.TempDir()}, busy: make(chan struct{}, maxBusy)}
 	app := http.NewServeMux()
 	app.Handle("GET /", static)
 	app.HandleFunc("GET /api/terrain.r32", s.terrain)
+	s.routes(app)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
-	mux.Handle("/", requirePassword(password, app))
+	// Other websites open in the same browser must not be able to change maps.
+	mux.Handle("/", http.NewCrossOriginProtection().Handler(requirePassword(password, app)))
 	return mux, nil
 }
+
+// enter waits for a turn to do heavy work. It is false if the browser left.
+func (s *server) enter(r *http.Request) bool {
+	select {
+	case s.busy <- struct{}{}:
+		return true
+	case <-r.Context().Done():
+		return false
+	}
+}
+
+func (s *server) leave() { <-s.busy }
 
 func requirePassword(password string, next http.Handler) http.Handler {
 	if password == "" {
@@ -75,12 +92,10 @@ func (s *server) terrain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	select {
-	case s.generating <- struct{}{}:
-		defer func() { <-s.generating }()
-	case <-r.Context().Done():
+	if !s.enter(r) {
 		return
 	}
+	defer s.leave()
 	m, err := terrain.Generate(r.Context(), p)
 	if err != nil {
 		return // the browser went away

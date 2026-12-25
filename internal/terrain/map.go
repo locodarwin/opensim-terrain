@@ -49,6 +49,22 @@ func CheckSize(size int) error {
 	return nil
 }
 
+// ReadR32 reads a square .r32 file of a known size.
+func ReadR32(r io.Reader, size int) (*Map, error) {
+	m := New(size, size)
+	buf := make([]byte, size*4)
+	for y := range size {
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		row := m.Heights[y*size : (y+1)*size]
+		for x := range row {
+			row[x] = math.Float32frombits(binary.LittleEndian.Uint32(buf[x*4:]))
+		}
+	}
+	return m, nil
+}
+
 // WriteR32 writes the map as an OpenSim .r32 file: 32-bit little-endian
 // floats, southernmost row first, with no header.
 func (m *Map) WriteR32(w io.Writer) error {

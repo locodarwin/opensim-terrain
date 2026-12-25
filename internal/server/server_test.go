@@ -6,17 +6,28 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/locodarwin/opensim-terrain/internal/store"
 	"github.com/locodarwin/opensim-terrain/web"
 )
 
 const hills = "/api/terrain.r32?kind=hills&size=256&seed=3&min=10&max=60&feature=128&roughness=0.5"
 
-func get(t *testing.T, password, path string, change ...func(*http.Request)) *httptest.ResponseRecorder {
+func handler(t *testing.T, password string) http.Handler {
 	t.Helper()
-	h, err := New(web.Files, password)
+	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	h, err := New(web.Files, st, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func get(t *testing.T, password, path string, change ...func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+	h := handler(t, password)
 	r := httptest.NewRequest("GET", path, nil)
 	for _, f := range change {
 		f(r)
