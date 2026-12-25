@@ -10,7 +10,7 @@
   --bad: light-dark(#a32a1c, #ff9c8a);
 }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; display: grid; grid-template-columns: 320px 1fr; font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: var(--panel); }
+body { margin: 0; height: 100vh; height: 100dvh; display: grid; grid-template-columns: 320px 1fr; font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: var(--panel); }
 [hidden] { display: none !important; }
 #panel { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 #panel > header, #panel > footer { padding: 14px 18px; }
@@ -132,10 +132,10 @@ code { display: block; flex: 1; min-width: 0; padding: 7px 8px; border-radius: 6
 #snapshots span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #snapshots small { display: block; }
 .flat .shaped { display: none; }
-main { position: relative; overflow: hidden; min-width: 0; }
+main { position: relative; overflow: hidden; min-width: 0; container-type: inline-size; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-#corner { position: absolute; top: 14px; right: 14px; display: flex; align-items: center; gap: 10px; }
+#corner { position: absolute; top: 14px; right: 14px; max-width: calc(100% - 70px); flex-wrap: wrap; justify-content: end; display: flex; align-items: center; gap: 10px; }
 :root { --surface: light-dark(#fff, #191919); --series: light-dark(#2370cd, #519ced); }
 #corner { z-index: 2; }
 #corner button[aria-pressed=true], #corner button[aria-expanded=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
@@ -162,7 +162,7 @@ main:has(#measured:not([hidden])) #look { max-height: calc(100% - 350px); }
 #walking { position: absolute; inset: 0; z-index: 3; display: flex; align-items: end; justify-content: center; gap: 10px; padding: 14px; cursor: grab; touch-action: none; outline: 0; }
 main:has(#walking:not([hidden])) :is(#help, #status, #here, #corner button, #look, #measured, #proposal) { display: none; }
 #walking:active { cursor: grabbing; }
-#walking > div { padding: 7px 12px; border-radius: 8px; background: var(--panel); pointer-events: none; }
+#walking > div:first-child { padding: 7px 12px; border-radius: 8px; background: var(--panel); pointer-events: none; }
 #walking p { margin: 0; font-variant-numeric: tabular-nums; }
 #walking button { padding: 11px 16px; }
 #walking button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
@@ -242,3 +242,60 @@ dialog > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px
 #compare select { max-width: 210px; min-width: 0; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 13px; }
 dd { margin: 0; color: var(--quiet); }
+
+/* The panel folds away */
+.folded body { grid-template-columns: 1fr; }
+.folded #panel { display: none; }
+#unfold { position: absolute; z-index: 2; left: 14px; top: 14px; display: none; }
+.folded #unfold { display: block; }
+.folded #minimap { left: 58px; }
+#progress { position: absolute; z-index: 4; left: 50%; top: 45%; transform: translate(-50%, -50%); width: min(340px, calc(100% - 28px)); padding: 14px 16px; border-radius: 8px; background: var(--panel); box-shadow: 0 2px 14px #0006; display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; }
+#progress p { grid-column: span 2; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#progress progress { width: 100%; accent-color: var(--accent); }
+#welcome { position: absolute; z-index: 1; left: 14px; bottom: 58px; max-width: 300px; padding: 12px 14px; border-radius: 8px; background: var(--panel); box-shadow: 0 2px 10px #0004; }
+#welcome button { margin: 10px 6px 0 0; }
+#tour { position: fixed; z-index: 6; width: min(320px, calc(100vw - 28px)); padding: 14px 16px; border-radius: 10px; background: var(--panel); box-shadow: 0 4px 24px #0008; }
+#tour p { margin: 6px 0 12px; }
+.toured { outline: 3px solid #f2b632 !important; outline-offset: 2px; border-radius: 6px; }
+#view.toured { outline-offset: -3px; }
+#guide { width: min(1060px, calc(100vw - 28px)); height: auto; max-height: calc(100dvh - 28px); }
+#version { padding: 0 20px 14px; }
+#guide-parts { padding: 16px 20px 0; columns: 290px; column-gap: 34px; }
+#guide-parts section { break-inside: avoid; margin-bottom: 18px; }
+#guide-parts dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 8px 0 0; align-items: baseline; }
+#guide-parts dd { margin: 0; }
+kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--field); font: inherit; font-size: 13px; }
+#stick, #lifts { display: none; }
+@media (any-pointer: coarse) {
+  #walking .hint { display: none; }
+  #walking > div:first-child { position: absolute; left: 14px; top: 14px; }
+  #stick { display: block; position: absolute; left: 22px; bottom: 22px; width: 130px; height: 130px; border-radius: 50%; background: #ffffff59; border: 2px solid #ffffffb0; touch-action: none; }
+  #stick i { position: absolute; inset: 30%; border-radius: 50%; background: #fffffff0; box-shadow: 0 1px 5px #0005; pointer-events: none; }
+  #lifts { display: grid; gap: 10px; position: absolute; right: 22px; bottom: 90px; }
+  #lifts button { width: 56px; height: 56px; touch-action: none; }
+}
+@media (pointer: coarse) {
+  button, select, input:not([type=range], [type=checkbox], [type=radio]), .choices label, .row { min-height: 40px; }
+  .icon { min-width: 40px; height: 40px; }
+  #panel > header .row { gap: 4px; }
+  #panel > header button { white-space: nowrap; }
+  .check { min-height: 36px; }
+  input[type=checkbox] { width: 20px; height: 20px; }
+  input[type=range] { height: 30px; }
+}
+@media (max-width: 760px) {
+  body, .folded body { grid-template-columns: 1fr; }
+  #panel { position: absolute; z-index: 5; inset: 0 auto 0 0; width: min(330px, 88vw); background: var(--panel); box-shadow: 0 0 24px #0008; }
+}
+@container (max-width: 700px) {
+  #minimap, .folded #minimap { left: 14px; top: auto; bottom: 52px; width: 110px; height: 110px; }
+  #here { display: none; }
+  #corner { gap: 6px; }
+  #look { top: 112px; max-height: calc(100% - 170px); }
+  #proposal { top: 112px; max-width: calc(100% - 28px); }
+  main:has(#walking:not([hidden])) #minimap { display: none; }
+  #welcome { bottom: 174px; }
+}
+@container (max-width: 520px) {
+  #help { display: none; }
+}

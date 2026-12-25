@@ -342,7 +342,8 @@ export class TerrainView {
   // While sculpting, the left button is the brush's unless Alt is held.
   setSculpting(on) {
     const { ROTATE, PAN, DOLLY } = THREE.MOUSE;
-    this.sculpting = on;
+    this.sculpting = Boolean(on);
+    this.onTool?.(Boolean(on));
     this.controls.mouseButtons = this.top ? { LEFT: PAN, MIDDLE: on ? PAN : DOLLY, RIGHT: PAN }
       : on ? { LEFT: ROTATE, MIDDLE: PAN, RIGHT: ROTATE } : { LEFT: ROTATE, MIDDLE: DOLLY, RIGHT: PAN };
   }
@@ -532,6 +533,7 @@ export class TerrainView {
     controls.maxPolarAngle = top ? 0 : Math.PI * 0.49;
     controls.minDistance = 5 * far;
     controls.maxDistance = size * 4 * far;
+    controls.touches = { ONE: top ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     this.setSculpting(this.sculpting);
     if (size) this.surround();
   }

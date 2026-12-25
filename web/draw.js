@@ -76,6 +76,7 @@ export class Drawer {
     const act = (id, job) => $(id).addEventListener('click', job);
     act('draw-finish', () => this.finish());
     act('draw-drop', () => this.drop());
+    act('draw-point', () => this.unpoint());
     act('draw-done', () => this.select(null));
     act('draw-delete', () => this.remove());
 
@@ -83,7 +84,7 @@ export class Drawer {
     frame.addEventListener('pointerdown', (e) => this.down(e), true);
     this.canvas.addEventListener('pointermove', (e) => this.move(e));
     this.canvas.addEventListener('pointerup', (e) => { if (e.button === 0) this.up(); });
-    this.canvas.addEventListener('pointercancel', () => this.up());
+    this.canvas.addEventListener('pointercancel', () => this.abandon());
     this.show();
   }
 
@@ -184,6 +185,18 @@ export class Drawer {
     return true;
   }
 
+  // Takes away the last point while drawing, or the one that was picked.
+  unpoint() {
+    if (this.drawing) return this.back();
+    const { points } = this.now.feature;
+    if (points.length <= this.least) return this.say('It has as few points as it can. Use Delete to remove all of it.');
+    if (!points[this.last]) return this.say('Click the point first.');
+    points.splice(this.last, 1);
+    this.last = undefined;
+    this.save();
+    this.show();
+  }
+
   // ---- Showing and saving
 
   get body() {
@@ -276,6 +289,7 @@ export class Drawer {
     $('draw-settings').hidden = !now;
     $('draw-finish').hidden = $('draw-drop').hidden = !drawing;
     $('draw-done').hidden = $('draw-delete').hidden = drawing;
+    $('draw-point').hidden = !this.now || BOXES.includes(this.now.feature.kind) || (drawing ? !this.now.feature.points.length : this.last === undefined);
     $('draw-limits').classList.toggle('aside', kind === 'piece'); // pieces ignore the selection
     if (now) {
       $('draw-finish').hidden ||= kind === 'pad';
@@ -353,13 +367,14 @@ export class Drawer {
   // What is under the pointer: { point }, { mid } or { corner } of the drawing,
   // { line } if it is on its line, or { other } for another's.
   hit(e) {
+    const more = e.pointerType === 'touch' ? 2 : 1; // fingers are less exact
     const near = (p, reach = REACH) => {
       const s = p && this.view.onScreen(...p);
-      return s && Math.hypot(s[0] - e.offsetX, s[1] - e.offsetY) <= reach;
+      return s && Math.hypot(s[0] - e.offsetX, s[1] - e.offsetY) <= reach * more;
     };
     const on = (feature) => {
       const line = this.line(feature).map((p) => this.view.onScreen(p[0], p[1]));
-      return line.every(Boolean) && closest(line, [e.offsetX, e.offsetY]).away <= 8;
+      return line.every(Boolean) && closest(line, [e.offsetX, e.offsetY]).away <= 8 * more;
     };
     if (this.now) {
       const { feature } = this.now, { points } = feature;
@@ -393,7 +408,7 @@ export class Drawer {
   }
 
   down(e) {
-    if (!this.on || e.target !== this.canvas) return;
+    if (!this.on || e.target !== this.canvas || this.view.hands) return;
     this.view.controls.enabled = !this.drag;
     if (e.button !== 0 || e.altKey) return; // the camera's
     e.stopPropagation();
@@ -449,6 +464,19 @@ export class Drawer {
     this.fill();
     this.place();
     this.ask();
+  }
+
+  // Forgets what a drag has done so far.
+  abandon() {
+    if (!this.drag || !this.now) return;
+    this.now.feature = this.drag.was;
+    this.drag = null;
+    this.view.controls.enabled = true;
+    this.turn++;
+    this.lift();
+    if (this.drawing && this.now.feature.points.length) this.ask();
+    this.fill();
+    this.show();
   }
 
   // Makes a pad reach from one corner to the opposite one.
@@ -539,28 +567,14 @@ export class Drawer {
       return true;
     }
     if (e.key === 'Escape') {
-      if (this.drag && !this.drawing) {
-        Object.assign(this.now, { feature: this.drag.was });
-        this.drag = null;
-        this.view.controls.enabled = true;
-        this.turn++;
-        this.lift();
-        this.show();
-      } else if (this.drawing) this.drop();
+      if (this.drag && !this.drawing) this.abandon();
+      else if (this.drawing) this.drop();
       else this.select(null);
       return true;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (this.drag) return true;
-      if (this.drawing) return this.back() || true;
-      const { points } = this.now.feature;
-      if (this.last !== undefined && points[this.last] && points.length > this.least) {
-        points.splice(this.last, 1);
-        this.last = undefined;
-        this.save();
-        this.show();
-      } else if (this.last === undefined) this.remove();
-      else this.say('It has as few points as it can. Use Delete below to remove all of it.');
+      if (!this.drawing && this.last === undefined) this.remove(); else this.unpoint();
       return true;
     }
     return false;

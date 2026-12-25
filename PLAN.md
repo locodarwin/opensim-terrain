@@ -71,7 +71,7 @@ under the same numbers.
 | M11 | Whole-map tools | **Built.** Move, copy and turn areas; restretch, smooth, flip, resize and combine maps; lower the edges into the sea |
 | M12 | Measuring and reading a map | **Built.** Readout under the pointer, top-down view, mini-map, profiles, contours, grids, steepness and height colours |
 | M13 | Seeing it as in-world | **Built.** Walk and fly, ground textures, sun, shadows, water, neighbours, trees and an avatar for scale |
-| M14 | Easier to use | Folding panel, light and dark, help, progress and cancel, touch, a guided tour, version number |
+| M14 | Easier to use | **Built.** Folding panel, light and dark, help, progress and cancel, touch, a guided tour, version number |
 | M15 | Several regions | Checks before download, splitting a large map, matching and editing neighbours |
 | M16 | Connected to a grid | Send to and fetch from running regions, with backups and a list of regions |
 | M17 | Sharing it | Accounts, a documented web API, a published container image |
@@ -100,7 +100,7 @@ The first and fourth were confirmed on 24 December 2026.
 | What happens to edits when regenerating? | They stay on top of the new ground unless you say otherwise. Hand edits are kept as height added or taken away. |
 | Can a map be repeated? | Yes. The seed and settings are saved with it, and the same app version gives the same map. |
 | Two tabs on one map? | The older tab is told to reload instead of overwriting newer work. |
-| Which browsers? | Current desktop Chrome, Edge, Firefox and Safari. No phone or tablet editing. |
+| Which browsers? | Current Chrome, Edge, Firefox and Safari, on a computer or a tablet. It also opens on a phone, where the panel covers part of the view. |
 | Bad or huge uploads? | Size and dimensions are checked before the file is decoded. |
 | Licence? | None while private. Choose one before making it public. |
 

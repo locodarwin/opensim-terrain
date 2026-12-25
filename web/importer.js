@@ -1,6 +1,7 @@
 // The Import section: takes a file, asks what its contents mean, and proposes
 // the terrain they make.
 
+import { begin } from './progress.js';
 import * as api from './api.js';
 import { Asker } from './asker.js';
 import { World } from './world.js';
@@ -51,10 +52,11 @@ export class Importer {
   }
 
   async take(file) {
-    const turn = ++this.turn;
+    const turn = ++this.turn, stop = new AbortController();
     this.busy(`Reading ${file.name}…`);
+    const over = begin(`Reading ${file.name}…`, { cancel: () => { stop.abort(); this.busy('Stopped.'); } });
     try {
-      const up = await api.upload(file);
+      const up = await api.upload(file, stop.signal);
       if (turn !== this.turn) return;
       if (up.map) return this.opened(up.map);
       this.field.keep.value = '';
@@ -63,7 +65,9 @@ export class Importer {
       this.field.east.value = this.field.north.value = 0;
       this.show(up);
     } catch (err) {
-      if (turn === this.turn) this.failed(err);
+      if (turn === this.turn && !stop.signal.aborted) this.failed(err);
+    } finally {
+      over();
     }
   }
 

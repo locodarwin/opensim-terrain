@@ -95,11 +95,12 @@ func Generate(ctx context.Context, p Params) (*Map, error) {
 		}
 		return m, nil
 	}
-	err := m.eachRow(ctx, func(y int, row []float32) {
+	err := Parallel(ctx, m.H, counted(ctx, m.H, 0, 0.95, func(y int) {
+		row := m.Heights[y*m.W : (y+1)*m.W]
 		for x := range row {
 			row[x] = float32(shape(float64(x*p.Step)+p.East, float64(y*p.Step)+p.North))
 		}
-	})
+	}))
 	if err != nil {
 		return nil, err
 	}

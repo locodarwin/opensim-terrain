@@ -262,7 +262,7 @@ export class Generator {
     const canvas = view.renderer.domElement;
     let from = null;
     canvas.parentElement.addEventListener('pointerdown', (e) => {
-      if (!this.sliding || e.target !== canvas) return;
+      if (!this.sliding || e.target !== canvas || view.hands) return;
       view.controls.enabled = !from;
       if (e.button !== 0 || e.altKey) return; // the camera's
       e.stopPropagation();

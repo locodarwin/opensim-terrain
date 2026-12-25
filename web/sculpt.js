@@ -251,7 +251,7 @@ export class Sculptor {
   }
 
   down(e) {
-    if (!this.on || e.target !== this.canvas) return;
+    if (!this.on || e.target !== this.canvas || this.view.hands) return;
     this.view.controls.enabled = !this.stroke;
     if (e.button !== 0 || e.altKey) return; // the camera's
     e.stopPropagation();

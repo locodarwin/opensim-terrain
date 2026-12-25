@@ -54,6 +54,8 @@ func (s *server) routes(mux *http.ServeMux) {
 		"PUT /api/maps/{id}/areas/{kind}":            s.setArea,
 		"PUT /api/maps/{id}/textures/{n}":            s.setTexture,
 		"GET /api/maps/{id}/textures/{file}":         s.texture,
+		"GET /api/jobs/{name}":                       s.job,
+		"GET /api/about":                             s.about,
 		"GET /api/thumb.png":                         s.sample,
 		"GET /api/presets":                           s.listPresets,
 		"POST /api/presets":                          s.addPreset,
@@ -458,9 +460,11 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	defer s.leave()
+	ctx, end := s.jobs.follow(r)
+	defer end()
 	id := body.Source.mapID()
 	if id == "" {
-		t, err := s.make(r.Context(), body.Source, body.Step)
+		t, err := s.make(ctx, body.Source, body.Step)
 		if err != nil {
 			return err
 		}
@@ -476,17 +480,17 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		h, err := s.store.Resized(r.Context(), z.Map, p, pad)
+		h, err := s.store.Resized(ctx, z.Map, p, pad)
 		if err != nil {
 			return err
 		}
 		return sendHeights(w, r, h.Every(step))
 	}
-	change, t, err := s.put(r.Context(), body.Source, step)
+	change, t, err := s.put(ctx, body.Source, step)
 	if err != nil {
 		return err
 	}
-	h, _, err := s.store.Try(r.Context(), id, step, func(l *store.Stack) error { _, err := change(l); return err })
+	h, _, err := s.store.Try(ctx, id, step, func(l *store.Stack) error { _, err := change(l); return err })
 	if err != nil {
 		return err
 	}

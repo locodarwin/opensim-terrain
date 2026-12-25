@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenSim Terrain</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M0 14 6 3l3 5 2-3 5 9z' fill='%234f7a4a'/></svg>">
+<script src="early.js"></script>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports": {"three": "./vendor/three.module.js"}}</script>
 <script type="module" src="app.js"></script>
@@ -13,6 +14,7 @@
 <aside id="panel">
   <header>
     <div class="row">
+      <button type="button" id="fold" class="icon" aria-label="Hide the panel" title="Hide the panel (P)"><svg viewBox="0 0 16 16"><path d="M9.5 3.5 5 8l4.5 4.5"/></svg></button>
       <button type="button" id="open-library">Library</button>
       <button type="button" id="new-map">New map</button>
       <span class="space"></span>
@@ -266,6 +268,7 @@
       <p class="hint" id="draw-about"></p>
       <div class="pair">
         <button type="button" id="draw-finish" class="primary">Finish</button>
+        <button type="button" id="draw-point" title="Backspace does this too">Remove point</button>
         <button type="button" id="draw-drop">Drop it</button>
         <button type="button" id="draw-done">Done</button>
         <button type="button" id="draw-delete">Delete</button>
@@ -342,7 +345,7 @@
 
   <form id="sculpt" class="tab" role="tabpanel" aria-labelledby="tab-sculpt" autocomplete="off" hidden>
     <div class="note" id="limits" hidden><span id="limits-text"></span> <button type="button" id="limits-off">Select nothing</button></div>
-    <fieldset class="choices three">
+    <fieldset class="choices three" id="brushes">
       <legend>Brush</legend>
       <label title="1"><input type="radio" name="brush" value="raise" checked>Raise</label>
       <label title="2"><input type="radio" name="brush" value="lower">Lower</label>
@@ -569,12 +572,15 @@
 
 <main>
   <canvas id="view" aria-label="3D view of the terrain" tabindex="0"></canvas>
+  <button type="button" id="unfold" class="icon" aria-label="Show the panel" title="Show the panel (P)"><svg viewBox="0 0 16 16"><path d="M6.5 3.5 11 8l-4.5 4.5"/></svg></button>
   <div id="corner">
+    <button type="button" id="hand" aria-pressed="false" title="Turn the view with one finger instead of drawing" hidden>Move view</button>
     <button type="button" id="measure" aria-pressed="false" title="Measure (M)">Measure</button>
     <button type="button" id="top" aria-pressed="false" title="Look straight down (T)">Top view</button>
     <button type="button" id="walk" title="Walk or fly over the map">Walk</button>
     <button type="button" id="look-button" aria-expanded="false" aria-controls="look">View</button>
     <button type="button" id="reset">Reset view</button>
+    <button type="button" id="help-button" title="Mouse, keys and touch (?)">Help</button>
     <svg id="compass" viewBox="-20 -20 40 40" role="img" aria-label="Compass"><g><path d="M0-10 4 6 0 3-4 6z"/><text y="-12">N</text></g></svg>
   </div>
   <form id="look" aria-label="View" autocomplete="off" hidden>
@@ -645,6 +651,11 @@
     <div class="row"><span><i class="key build"></i>To build on, over</span> <span class="unit"><input name="build" type="number" min="1" max="89" step="1" value="10" required aria-label="Too steep to build on, over"> °</span></div>
     <div class="row"><span><i class="key walk"></i>To walk, over</span> <span class="unit"><input name="walk" type="number" min="1" max="89" step="1" value="45" required aria-label="Too steep to walk, over"> °</span></div>
     <label class="check"><input type="checkbox" name="minimap" checked> Mini-map</label>
+    <label class="row">Page colours <select id="theme">
+      <option value="">As on this device</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select></label>
     <h2>Saved views</h2>
     <ul id="views"></ul>
     <div class="pair"><input name="viewName" maxlength="60" placeholder="Name this view" aria-label="Name this view"> <button>Save view</button></div>
@@ -664,6 +675,8 @@
       <p id="walk-at"></p>
       <p class="hint">W A S D or arrows to move, drag to look round, Shift to go faster, F to fly, E and C to go up and down, Esc to leave</p>
     </div>
+    <div id="stick" aria-hidden="true"><i></i></div>
+    <div id="lifts"><button type="button" data-lift="up" aria-label="Up">▲</button><button type="button" data-lift="down" aria-label="Down">▼</button></div>
     <button type="button" id="walk-fly" aria-pressed="false">Fly</button>
     <button type="button" id="walk-done" class="primary">Done</button>
   </section>
@@ -688,11 +701,44 @@
     </div>
     <button type="button" id="stop-comparing">Stop comparing</button>
   </div>
+  <div id="progress" hidden>
+    <p id="progress-text"></p>
+    <progress id="progress-bar" max="1"></progress>
+    <button type="button" id="progress-stop">Cancel</button>
+  </div>
+  <div id="welcome" hidden>
+    <p>New here? There is a tour that takes a minute.</p>
+    <button type="button" id="take-tour" class="primary">Show me round</button>
+    <button type="button" id="skip-tour">No thanks</button>
+  </div>
   <p id="help">Drag to turn, right-drag to pan, scroll to zoom</p>
   <p id="here" hidden></p>
   <p id="status" role="status"></p>
   <div id="drop" hidden>Drop to import</div>
 </main>
+
+<div id="tour" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-text" hidden>
+  <h2 id="tour-title"></h2>
+  <p id="tour-text"></p>
+  <div class="row">
+    <small id="tour-count"></small>
+    <span class="space"></span>
+    <button type="button" id="tour-end">Close</button>
+    <button type="button" id="tour-back">Back</button>
+    <button type="button" id="tour-next" class="primary">Next</button>
+  </div>
+</div>
+
+<dialog id="guide" aria-labelledby="guide-title">
+  <header>
+    <h1 id="guide-title">Mouse, keys and touch</h1>
+    <span class="space"></span>
+    <button type="button" id="guide-tour">Take the tour</button>
+    <button type="button" id="guide-close">Close</button>
+  </header>
+  <div id="guide-parts"></div>
+  <p class="hint" id="version"></p>
+</dialog>
 
 <dialog id="seeds" aria-labelledby="seeds-title">
   <header>

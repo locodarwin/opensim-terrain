@@ -23,7 +23,11 @@ export class Measurer {
     this.drag = null; // which end is being moved
     this.canvas.parentElement.addEventListener('pointerdown', (e) => this.down(e), true);
     this.canvas.addEventListener('pointermove', (e) => this.move(e));
-    for (const type of ['pointerup', 'pointercancel']) this.canvas.addEventListener(type, () => this.up());
+    this.canvas.addEventListener('pointerup', () => this.up());
+    this.canvas.addEventListener('pointercancel', () => {
+      if (this.drag !== null && this.fresh) { this.ends = []; this.show(); }
+      this.up();
+    });
     const plot = $('profile');
     plot.addEventListener('pointermove', (e) => this.point(e.clientX - plot.getBoundingClientRect().left));
     plot.addEventListener('pointerleave', () => this.point(null));
@@ -62,7 +66,7 @@ export class Measurer {
   }
 
   down(e) {
-    if (!this.on || e.target !== this.canvas || e.button !== 0 || e.altKey) return;
+    if (!this.on || e.target !== this.canvas || this.view.hands || e.button !== 0 || e.altKey) return;
     e.stopPropagation();
     this.canvas.focus();
     const at = this.find(e);
@@ -81,6 +85,7 @@ export class Measurer {
       this.ends = [at];
       this.drag = 1;
     }
+    this.fresh = near < 0;
     this.show();
   }
 

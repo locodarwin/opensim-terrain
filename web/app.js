@@ -16,7 +16,12 @@ import { differences } from './compare.js';
 import { MiniMap } from './minimap.js';
 import { Measurer } from './measure.js';
 import { Look } from './look.js';
+import { help } from './help.js';
 import { Walk } from './walk.js';
+import { Touch } from './touch.js';
+import { Tour } from './tour.js';
+import { Guide } from './guide.js';
+import { begin as beginSlow, newName } from './progress.js';
 import { steepness } from './figures.js';
 
 const $ = (id) => document.getElementById(id);
@@ -78,11 +83,14 @@ async function propose(source, size, name, step = 1) {
   if (!map) history.replaceState(null, '', source.generate ? `#${new URLSearchParams(source.generate)}` : '#');
   showDraft();
   if (!step || step === 1) status('Working…');
+  const job = step === 1 ? newName() : undefined;
+  const over = job && beginSlow('Working…', { name: job, cancel: () => stopWorking(mine) });
+  mine.signal.addEventListener('abort', () => over?.());
   try {
     if (size > view.maxTexture) throw new Error(`This browser can only draw maps up to ${view.maxTexture} m.`);
     if (draft.sent.into || source.process || source.resize) await saver.idle(); // the server has to know the ground and the areas
     if (mine.signal.aborted) return;
-    const { heights, limited } = await api.preview(draft.sent, step, undefined, mine.signal);
+    const { heights, limited } = await api.preview(draft.sent, step, { signal: mine.signal, name: job });
     if (mine.signal.aborted) return;
     view.setMap(heights, size);
     if (step > 1) return;
@@ -94,7 +102,17 @@ async function propose(source, size, name, step = 1) {
   } catch (err) {
     if (mine.signal.aborted) return;
     failed(err);
+  } finally {
+    over?.();
   }
+}
+
+// Someone doesn't want to wait for terrain any longer.
+function stopWorking(mine) {
+  mine.abort();
+  generator.stop();
+  if (map) cancel();
+  status('Stopped. Change a setting to go on.');
 }
 
 // Says how new terrain goes into the open map, if some of the map has to stay.
@@ -258,6 +276,7 @@ async function open(id) {
   await saver.idle();
   $('saved').className = '';
   $('saved').textContent = 'Opening…';
+  const over = beginSlow('Opening…');
   try {
     const next = await api.getMap(id);
     if (next.size > view.maxTexture) throw new Error(`This browser can only draw maps up to ${view.maxTexture} m.`);
@@ -276,6 +295,8 @@ async function open(id) {
     if (!map) start();
     showDraft();
     failed(err);
+  } finally {
+    over();
   }
 }
 
@@ -306,7 +327,8 @@ function saveNew(name) {
     if (!mine?.ready) throw new Error('This terrain isn\'t ready yet.');
     const level = Number($('water').value);
     const notes = map ? '' : $('notes').value, tags = map ? '' : $('tags').value;
-    let next = await saver.run(() => api.createMap(name || mine.name, level, mine.sent));
+    const over = beginSlow('Saving…');
+    let next = await saver.run(() => api.createMap(name || mine.name, level, mine.sent)).finally(over);
     if (notes || tags) next = await saver.run(() => api.setDetails(next.id, { notes, tags: tags.split(',') }));
     importer.close();
     unsent.clear();
@@ -328,7 +350,8 @@ async function ensureSaved() {
 async function use() {
   if (!map) return ensureSaved();
   const mine = draft, id = map.id;
-  const next = await saver.run(() => api.replaceMap(id, revs.get(id), mine.sent));
+  const over = beginSlow('Saving…');
+  const next = await saver.run(() => api.replaceMap(id, revs.get(id), mine.sent)).finally(over);
   if (map?.id !== id) return;
   importer.close();
   shaper.clear();
@@ -789,6 +812,10 @@ act('use', use);
 act('save-new', () => saveNew(''));
 act('cancel', cancel);
 act('reset', () => view.resetCamera());
+act('hand', () => {
+  view.hands = !view.hands;
+  $('hand').setAttribute('aria-pressed', view.hands);
+});
 act('top', () => {
   view.setTop(!view.top);
   look.moved(view.top);
@@ -830,11 +857,36 @@ act('new-map', async () => {
   choose($('tab-generate'));
 });
 
+// ---- The side panel and the colours of the page
+
+const folded = () => document.documentElement.classList.contains('folded');
+const narrow = matchMedia('(max-width: 760px)');
+function fold(on) {
+  document.documentElement.classList.toggle('folded', on);
+  if (narrow.matches) return; // there it always starts out of the way
+  try { localStorage.setItem('terrain-folded', on); } catch { /* until the page closes */ }
+}
+act('fold', () => { fold(true); $('unfold').focus(); });
+act('unfold', () => { fold(false); $('fold').focus(); });
+narrow.addEventListener('change', () => { if (narrow.matches) fold(true); });
+try { $('theme').value = localStorage.getItem('terrain-theme') ?? ''; } catch { /* as on this device */ }
+$('theme').addEventListener('change', () => {
+  document.documentElement.style.colorScheme = $('theme').value;
+  try { localStorage.setItem('terrain-theme', $('theme').value); } catch { /* until the page closes */ }
+});
+
+const tour = new Tour({ choose, unfold: () => { if (folded()) fold(false); } });
+const guide = new Guide(tour);
+
 addEventListener('keydown', (e) => {
-  if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open || $('seeds').open || walk?.on) return;
+  if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || document.querySelector('dialog[open]') || walk?.on) return;
   if (measurer.key(e) || sculptor.key(e) || selector.key(e) || drawer.key(e)) return e.preventDefault();
   const key = e.key.toLowerCase();
-  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && (key === 't' || key === 'm')) return $(key === 't' ? 'top' : 'measure').click();
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+    if (key === '?') return guide.open();
+    if (key === 'p') return fold(!folded());
+    if (key === 't' || key === 'm') return $(key === 't' ? 'top' : 'measure').click();
+  }
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   if (key === 'z') undo(e.shiftKey);
   else if (key === 'y') undo(true);
@@ -904,6 +956,13 @@ try {
 if (view) {
   window.terrainView = view; // for the browser tests
   for (const o of document.querySelectorAll('select[name=size] option')) o.disabled = o.value > view.maxTexture;
+  new Touch(view);
+  help();
+  const fingers = matchMedia('(any-pointer: coarse)');
+  view.onTool = (on) => {
+    $('hand').hidden = !on || !fingers.matches;
+    if (!on || view.top) { view.hands = false; $('hand').setAttribute('aria-pressed', false); }
+  };
   sculptor = new Sculptor({ view, begin: beginStroke, finish: finishStroke, areas: () => areas, say: status });
   selector = new Selector({ view, begin: beginStroke, areas: theAreas, changed: areasChanged, ground, say: status });
   drawer = new Drawer({ view, begin: beginStroke, saved: ensureSaved, change: changeLayers, failed, say: status });

@@ -19,6 +19,9 @@ look around it in 3D, and download a file that loads straight into a region.
   patches and parcels, colours by height or steepness, ground that is too steep
   marked, figures for the whole map, saved views, and a measuring line with the
   ground seen from the side.
+- Works with a mouse or with fingers, in light or dark, with a panel that folds
+  away, a help page and a short tour. Slow work shows how far it is and can be
+  stopped.
 - Ways to see it as it will be in-world: walk or fly over it at an avatar's height
   and speed, the time of day, shadows, water with waves and reflections, open sea
   or more land past the edge, and trees, houses and a person for scale. The ground

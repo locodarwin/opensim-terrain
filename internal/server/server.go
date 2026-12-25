@@ -27,17 +27,28 @@ const maxBusy = 4
 type server struct {
 	store   *store.Store
 	uploads uploads
+	jobs    jobs
+	version Version
 	busy    chan struct{} // held by requests that work on whole maps
 }
 
+// Version says which app this is.
+type Version struct {
+	Number string `json:"version"`
+	Commit string `json:"commit,omitempty"` // if it was built from a repository
+	Date   string `json:"date,omitempty"`   // of the commit
+}
+
+func (s *server) about(w http.ResponseWriter, _ *http.Request) error { return sendJSON(w, s.version) }
+
 // New returns the app's handler, which keeps maps in st. With a password,
 // every request except the health check needs it; the user name is ignored.
-func New(files fs.FS, st *store.Store, password string) (http.Handler, error) {
+func New(files fs.FS, st *store.Store, password string, version Version) (http.Handler, error) {
 	static, err := loadStatic(files)
 	if err != nil {
 		return nil, err
 	}
-	s := &server{store: st, uploads: uploads{dir: st.TempDir()}, busy: make(chan struct{}, maxBusy)}
+	s := &server{store: st, uploads: uploads{dir: st.TempDir()}, busy: make(chan struct{}, maxBusy), version: version}
 	app := http.NewServeMux()
 	app.Handle("GET /", static)
 	app.HandleFunc("GET /api/terrain.r32", s.terrain)

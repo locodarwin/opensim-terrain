@@ -64,7 +64,36 @@ export class Walk {
       this.wake();
     });
     for (const name of ['pointerup', 'pointercancel']) pad.addEventListener(name, (e) => { if (this.drag?.[0] === e.pointerId) this.drag = null; });
+    this.sticks();
     pad.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+  }
+
+  // The stick for fingers: how far it is pushed is how fast to go.
+  sticks() {
+    const stick = $('stick'), knob = stick.firstElementChild;
+    const push = (e) => {
+      const r = stick.getBoundingClientRect(), half = r.width / 2;
+      let x = (e.clientX - r.left - half) / half, y = (r.top + half - e.clientY) / half;
+      const much = Math.hypot(x, y);
+      if (much > 1) { x /= much; y /= much; }
+      knob.style.transform = `translate(${x * half * 0.6}px, ${-y * half * 0.6}px)`;
+      Object.assign(this.held, { ahead: Math.max(0, y), back: Math.max(0, -y), right: Math.max(0, x), left: Math.max(0, -x), fast: much > 0.95 && !this.who.flying });
+      this.wake();
+    };
+    const rest = () => { knob.style.transform = ''; Object.assign(this.held, { ahead: 0, back: 0, right: 0, left: 0, fast: false }); };
+    stick.addEventListener('pointerdown', (e) => { stick.setPointerCapture(e.pointerId); push(e); });
+    stick.addEventListener('pointermove', (e) => { if (stick.hasPointerCapture(e.pointerId)) push(e); });
+    for (const type of ['pointerup', 'pointercancel']) stick.addEventListener(type, rest);
+    for (const b of $('lifts').children) {
+      const { lift } = b.dataset;
+      b.addEventListener('pointerdown', (e) => {
+        b.setPointerCapture(e.pointerId);
+        if (lift === 'up' && !this.who.flying) this.fly(true);
+        this.held[lift] = 1;
+        this.wake();
+      });
+      for (const type of ['pointerup', 'pointercancel']) b.addEventListener(type, () => { this.held[lift] = 0; });
+    }
   }
 
   start() {

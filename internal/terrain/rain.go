@@ -28,14 +28,20 @@ func (p Process) rain(ctx context.Context, base, out *Map, step int) error {
 			scales = append(scales, s/step)
 		}
 	}
+	all, sofar := 0.0, 0.0 // in places of the grids
+	for _, s := range scales {
+		all += float64(n/s) * float64(n/s)
+	}
 	for _, s := range scales {
 		grid, side := work, n/s
+		from := sofar / all
+		sofar += float64(side) * float64(side)
 		if s > 1 {
 			grid = coarser(work, n, s)
 		}
 		was := slices.Clone(grid)
 		cell := float64(s * step)
-		if err := p.shower(ctx, grid, side, cell); err != nil {
+		if err := p.shower(ctx, grid, side, cell, from, sofar/all); err != nil {
 			return err
 		}
 		if err := crumble(ctx, grid, was, side, float32(cell)); err != nil {
@@ -145,7 +151,8 @@ func addFiner(ctx context.Context, h []float32, n int, coarse []float32, side, s
 // shower lets it rain on a grid whose places are cell metres apart. Blocks far
 // enough apart for their drops never to meet are worked on at the same time,
 // so the result doesn't depend on how many processors there are.
-func (p Process) shower(ctx context.Context, h []float32, n int, cell float64) error {
+// It is the part of the work from one share to another.
+func (p Process) shower(ctx context.Context, h []float32, n int, cell, from, to float64) error {
 	for i := range h {
 		h[i] /= float32(cell) // so that a slope is the same at every scale
 	}
@@ -162,7 +169,8 @@ func (p Process) shower(ctx context.Context, h []float32, n int, cell float64) e
 					list = append(list, [2]int{bx, by})
 				}
 			}
-			err := Parallel(ctx, len(list), func(i int) {
+			part, parts := float64(pass*4+colour), float64(dropPasses*4)
+			err := Parallel(ctx, len(list), counted(ctx, len(list), from+(to-from)*part/parts, from+(to-from)*(part+1)/parts, func(i int) {
 				b := list[i]
 				r := rand.New(rand.NewPCG(uint64(pass*4+colour), uint64(b[1])<<32|uint64(b[0])))
 				x0, y0 := b[0]*dropBlock-shiftX, b[1]*dropBlock-shiftY
@@ -170,7 +178,7 @@ func (p Process) shower(ctx context.Context, h []float32, n int, cell float64) e
 					x, y := float32(x0)+r.Float32()*dropBlock, float32(y0)+r.Float32()*dropBlock
 					drop(h, n, x, y, water)
 				}
-			})
+			}))
 			if err != nil {
 				return err
 			}

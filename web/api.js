@@ -44,7 +44,9 @@ export const addSnapshot = (id, name) => json('POST', `${at(id)}/snapshots`, { n
 export const deleteSnapshot = (id, snapshot) => json('DELETE', `${at(id)}/snapshots/${snapshot}`);
 export const copyGround = (id) => json('POST', `${at(id)}/copy`);
 export const loss = (id, format) => json('GET', `${at(id)}/loss?${query({ format })}`);
-export const upload = (file) => json('POST', `api/uploads?${query({ name: file.name })}`, file);
+export const upload = (file, signal) => json('POST', `api/uploads?${query({ name: file.name })}`, file, { signal });
+export const job = async (name) => (await json('GET', `api/jobs/${name}`)).done;
+export const about = () => json('GET', 'api/about');
 export const readUpload = (id, how) => json('POST', `api/uploads/${id}`, how);
 export const uploadPictureURL = (id) => `api/uploads/${id}/picture.jpg`;
 export const dropUpload = (id) => send('DELETE', `api/uploads/${id}`).catch(() => {});
@@ -75,8 +77,8 @@ export async function heights(id, snapshot = '') {
   return { rev: Number(res.headers.get('X-Rev')), heights: new Float32Array(await res.arrayBuffer()) };
 }
 
-export async function preview(source, step, map, signal) {
-  const res = await send('POST', 'api/preview', { source, step, map }, { signal });
+export async function preview(source, step, { signal, name } = {}) {
+  const res = await send('POST', name ? `api/preview?${query({ job: name })}` : 'api/preview', { source, step }, { signal });
   return { limited: Number(res.headers.get('X-Limited')), heights: new Float32Array(await res.arrayBuffer()) };
 }
 
