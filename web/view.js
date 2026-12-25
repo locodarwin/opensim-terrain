@@ -42,6 +42,8 @@ const fragmentShader = /* glsl */`
   ${heightLookup}
   uniform float water;
   uniform float snow; // metres above the water where it starts
+  uniform vec4 brush; // east, north, radius (0 for none), inner edge from 0 to 1
+  uniform bool square;
   in vec2 ground;
   out vec4 color;
   float speckle(vec2 p) { // cheap variation so slopes don't look painted
@@ -70,7 +72,18 @@ const fragmentShader = /* glsl */`
 
     float sun = max(dot(n, normalize(vec3(-0.62, -0.32, 0.72))), 0.0);
     vec3 light = vec3(1.0, 0.95, 0.86) * sun * 0.78 + mix(vec3(0.27, 0.26, 0.26), vec3(0.30, 0.34, 0.39), n.z);
-    color = linearToOutputTexel(vec4(c * c * light * light, 1.0));
+    c *= c * light * light;
+    if (brush.z > 0.0) {
+      vec2 q = (ground - brush.xy) / brush.z;
+      float d = square ? max(abs(q.x), abs(q.y)) : length(q);
+      float pixel = max(fwidth(d), 1e-5);
+      float ring = abs(d - 1.0) / pixel, inner = abs(d - brush.w) / pixel;
+      if (pixel > 0.34) ring = inner = 9.0; // a hill's silhouette, not the outline
+      c = mix(c, vec3(0.0), 0.55 * (1.0 - smoothstep(2.0, 3.2, ring)));
+      c = mix(c, vec3(1.0), 1.0 - smoothstep(0.8, 1.8, ring));
+      if (brush.w > 0.02 && brush.w < 0.98) c = mix(c, vec3(1.0), 0.45 * (1.0 - smoothstep(0.4, 1.2, inner)));
+    }
+    color = linearToOutputTexel(vec4(c, 1.0));
   }`;
 
 export class TerrainView {
@@ -106,6 +119,8 @@ export class TerrainView {
       texel: { value: 1 },
       water: { value: 20 },
       snow: { value: 110 },
+      brush: { value: new THREE.Vector4() },
+      square: { value: false },
       eye: { value: new THREE.Vector3() },
     };
     this.ground = new THREE.Mesh(this.tiles, new THREE.ShaderMaterial({
@@ -207,10 +222,33 @@ export class TerrainView {
     this.redraw();
   }
 
-  // A picture of the view as it is on screen.
+  // A picture of the view as it is on screen, without the brush.
   picture() {
+    this.setBrush(null);
     this.draw(); // the browser clears the canvas after showing it
     return new Promise((done) => this.renderer.domElement.toBlob(done, 'image/png'));
+  }
+
+  // Draws a brush's outline on the ground, or none.
+  setBrush(b) {
+    if (b) this.uniforms.brush.value.set(b.x, b.y, b.radius, b.inner);
+    else this.uniforms.brush.value.z = 0;
+    this.uniforms.square.value = Boolean(b?.square);
+    this.redraw();
+  }
+
+  // While sculpting, the left button is the brush's unless Alt is held.
+  setSculpting(on) {
+    const { ROTATE, PAN, DOLLY } = THREE.MOUSE;
+    this.controls.mouseButtons = on ? { LEFT: ROTATE, MIDDLE: PAN, RIGHT: ROTATE } : { LEFT: ROTATE, MIDDLE: DOLLY, RIGHT: PAN };
+  }
+
+  // The line of sight through a point on the canvas, as [east, north, up].
+  ray(x, y) {
+    const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
+    const eye = this.camera.position;
+    const d = new THREE.Vector3(x / w * 2 - 1, 1 - y / h * 2, 0.5).unproject(this.camera).sub(eye).normalize();
+    return { from: [eye.x, -eye.z, eye.y], along: [d.x, -d.z, d.y] };
   }
 
   setWater(level) {

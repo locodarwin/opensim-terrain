@@ -25,6 +25,7 @@
 
   <nav id="tabs" role="tablist" aria-label="Tools">
     <button type="button" role="tab" id="tab-generate" aria-controls="generate" aria-selected="true">Generate</button>
+    <button type="button" role="tab" id="tab-sculpt" aria-controls="sculpt" aria-selected="false" tabindex="-1">Sculpt</button>
     <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="false" tabindex="-1">Files</button>
     <button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="false" tabindex="-1">Details</button>
   </nav>
@@ -52,6 +53,54 @@
     <label class="slider shaped">Roughness <output name="roughnessOut"></output>
       <input name="roughness" type="range" min="0" max="1" step="0.01"></label>
     <p class="hint" id="generate-hint">Change a setting to see new terrain. Your map stays as it is until you choose to use it.</p>
+  </form>
+
+  <form id="sculpt" class="tab" role="tabpanel" aria-labelledby="tab-sculpt" autocomplete="off" hidden>
+    <fieldset class="choices">
+      <legend>Brush</legend>
+      <label title="1"><input type="radio" name="brush" value="raise" checked>Raise</label>
+      <label title="2"><input type="radio" name="brush" value="lower">Lower</label>
+      <label title="3"><input type="radio" name="brush" value="smooth">Smooth</label>
+      <label title="4"><input type="radio" name="brush" value="flatten">Flatten</label>
+      <label title="5"><input type="radio" name="brush" value="roughen">Roughen</label>
+    </fieldset>
+    <div id="flatten-height" hidden>
+      <div class="row"><label for="target">Flatten to</label> <span class="pair">
+        <span class="unit"><input id="target" name="target" type="number" min="-100" max="4000" step="any" placeholder="Start"> m</span>
+        <button type="button" id="pick" aria-pressed="false">Pick</button></span></div>
+      <p class="hint">Left empty, it is the height where each stroke starts. Ctrl+click the ground to pick a height.</p>
+    </div>
+    <label class="slider">Size <output name="sizeOut"></output>
+      <input name="size" type="range" min="1" max="10" step="any" value="5"></label>
+    <label class="slider">Strength <output name="strengthOut"></output>
+      <input name="strength" type="range" min="1" max="100" step="1" value="30"></label>
+    <label class="slider">Soft edge <output name="softOut"></output>
+      <input name="soft" type="range" min="0" max="100" step="1" value="80"></label>
+    <fieldset class="choices">
+      <legend>Shape</legend>
+      <label><input type="radio" name="shape" value="round" checked>Round</label>
+      <label><input type="radio" name="shape" value="square">Square</label>
+    </fieldset>
+    <label class="row">Snap heights to <select name="snap">
+      <option value="0">Off</option>
+      <option value="0.5">0.5 m</option>
+      <option value="1">1 m</option>
+    </select></label>
+    <label class="row">Never go below <span class="unit"><input name="low" type="number" min="-100" max="4000" step="any" placeholder="-100"> m</span></label>
+    <label class="row">Never go above <span class="unit"><input name="high" type="number" min="-100" max="4000" step="any" placeholder="4000"> m</span></label>
+    <details>
+      <summary>Shortcuts</summary>
+      <dl>
+        <dt>1 to 5</dt><dd>Choose a brush</dd>
+        <dt>Shift+drag</dt><dd>Lower with Raise, and the reverse</dd>
+        <dt>[ and ]</dt><dd>Size</dd>
+        <dt>Shift+[ and ]</dt><dd>Strength</dd>
+        <dt>Ctrl+Z</dt><dd>Undo</dd>
+        <dt>Ctrl+Shift+Z</dt><dd>Redo, also Ctrl+Y</dd>
+        <dt>Esc</dt><dd>Drop the stroke you're making</dd>
+        <dt>Alt+drag</dt><dd>Turn the view</dd>
+      </dl>
+    </details>
   </form>
 
   <div id="files" class="tab" role="tabpanel" aria-labelledby="tab-files" hidden>

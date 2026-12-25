@@ -6,15 +6,18 @@ import { Library, make, ago } from './library.js';
 import { Saver } from './saver.js';
 import { Generator } from './generator.js';
 import { Importer } from './importer.js';
+import { Sculptor } from './sculpt.js';
 
 const $ = (id) => document.getElementById(id);
 
 let map = null; // the open map as the server describes it; null until it is saved
+const revs = new Map(); // the latest revision of each map, for changes still waiting to be sent
 let kept = null; // the open map's heights
 // Terrain that is on screen but not in the open map: { source, size, name, ready }.
 let draft = null;
 let request = null;
 let view;
+let sculptor;
 
 const sizes = [];
 for (let s = 256; s <= 4096; s += 256) sizes.push(new Option(`${s} × ${s} m`, s));
@@ -31,13 +34,14 @@ function failed(err) {
 
 const saver = new Saver((state, message) => {
   $('saved').className = state;
-  $('saved').textContent = message ?? (state === 'saving' ? 'Saving…' : 'Saved');
+  $('saved').textContent = message ?? (state === 'saving' ? 'Saving…' : map ? 'Saved' : 'Not saved yet');
   showButtons();
 });
 
 // ---- What is on screen
 
 function describe(size, extra = '') {
+  sculptor?.labels(); // a brush is never wider than the map
   status(`${size} × ${size} m, heights ${view.low.toFixed(1)} to ${view.high.toFixed(1)} m${extra}`);
 }
 
@@ -108,6 +112,7 @@ function know(next) {
   if (map && next.id === map.id && next.rev < map.rev) next = { ...next, rev: map.rev, undo: map.undo, redo: map.redo };
   const changed = !map || map.id !== next.id || map.rev !== next.rev;
   map = next;
+  revs.set(map.id, map.rev);
   const fill = (id, value) => { if (document.activeElement !== $(id) && !unsent.has(id)) $(id).value = value; };
   fill('name', map.name);
   fill('notes', map.notes);
@@ -217,7 +222,7 @@ async function ensureSaved() {
 async function use() {
   if (!map) return ensureSaved();
   const mine = draft, id = map.id;
-  const next = await saver.run(() => api.replaceMap(id, map.rev, mine.source));
+  const next = await saver.run(() => api.replaceMap(id, revs.get(id), mine.source));
   if (map?.id !== id) return;
   importer.close();
   request?.abort();
@@ -240,15 +245,48 @@ function cancel() {
   describe(map.size);
 }
 
+// Sculpting an unsaved map saves it first, so there is something to add to.
+function beginStroke() {
+  if (undoing) return false;
+  if (saver.stuck) return failed(saver.stuck);
+  if (draft && map) return status('Use or cancel the new terrain first.', true);
+  if (!map && !draft?.ready) return status('This terrain isn\'t ready yet.', true);
+  if (!map) ensureSaved().catch(() => {}); // finishStroke hears of it too
+  return true;
+}
+
+async function finishStroke(label, stroke) {
+  const { tiles, data } = stroke.changes();
+  view.measure();
+  view.setWater(Number($('water').value));
+  describe(view.size);
+  if (!tiles.length) return;
+  try {
+    await creating;
+  } catch (err) {
+    const was = stroke.original();
+    view.applyTiles(was.tiles, was.data);
+    return failed(err);
+  }
+  const { id } = map;
+  saver.run(async () => {
+    const next = await api.editMap(id, revs.get(id), label, tiles, data);
+    revs.set(id, next.rev); // the page may be showing another map by now
+    if (map?.id === id) know(next);
+  }).catch(failed);
+}
+
 let undoing = false;
 async function undo(redo) {
-  if (!map || draft || undoing || !(saver.busy || (redo ? map.redo : map.undo))) return;
+  if (!map || sculptor.stroke || draft || undoing || !(saver.busy || (redo ? map.redo : map.undo))) return;
   undoing = true;
   const id = map.id;
   try {
     const step = await saver.run(async () => {
-      if (!(redo ? map.redo : map.undo)) return null;
-      return api.undo(id, map.rev, redo);
+      if (map?.id !== id || !(redo ? map.redo : map.undo)) return null;
+      const done = await api.undo(id, revs.get(id), redo);
+      revs.set(id, done.map.rev);
+      return done;
     });
     if (!step || map?.id !== id) return;
     view.applyTiles(step.tiles, step.data);
@@ -312,7 +350,7 @@ function snapshotRow(s) {
     make('span', {}, s.name, make('small', { textContent: ago(s.created) })),
     act('Restore', async () => {
       if (draft) cancel();
-      const next = await saver.run(() => api.replaceMap(id, map.rev, { snapshot: s.id }));
+      const next = await saver.run(() => api.replaceMap(id, revs.get(id), { snapshot: s.id }));
       const { heights } = await api.heights(id);
       if (map?.id !== id) return;
       kept = heights;
@@ -447,6 +485,7 @@ function choose(tab) {
     $(t.getAttribute('aria-controls')).hidden = !on;
   }
   if (tab.id === 'tab-files') showLoss();
+  sculptor?.use(tab.id === 'tab-sculpt');
 }
 for (const [i, t] of tabs.entries()) {
   t.addEventListener('click', () => choose(t));
@@ -467,11 +506,13 @@ act('save-new', () => saveNew(''));
 act('cancel', cancel);
 act('reset', () => view.resetCamera());
 act('open-library', async () => {
+  await creating;
   sendDetails();
   await saver.idle();
   await library.start(map?.id);
 });
-act('new-map', () => {
+act('new-map', async () => {
+  await creating;
   if (!map && draft && !confirm('This terrain isn\'t saved. Start again without it?')) return;
   start();
   choose($('tab-generate'));
@@ -479,6 +520,7 @@ act('new-map', () => {
 
 addEventListener('keydown', (e) => {
   if (e.target.matches('input:not([type=range],[type=radio],[type=checkbox]), textarea, select') || $('library').open) return;
+  if (sculptor.key(e)) return e.preventDefault();
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const key = e.key.toLowerCase();
   if (key === 'z') undo(e.shiftKey);
@@ -492,7 +534,7 @@ const importer = new Importer({
   propose, sizes,
   failed: refused,
   opened: (m) => open(m.id),
-  busy: (text) => { choose($('tab-files')); status(text); },
+  busy: (text) => { generator.stop(); choose($('tab-files')); status(text); },
 });
 const library = new Library({
   open: (m) => open(m.id),
@@ -524,6 +566,7 @@ try {
 if (view) {
   window.terrainView = view; // for the browser tests
   for (const o of document.querySelectorAll('select[name=size] option')) o.disabled = o.value > view.maxTexture;
+  sculptor = new Sculptor({ view, begin: beginStroke, finish: finishStroke, say: status });
   addEventListener('hashchange', follow);
   follow();
 }

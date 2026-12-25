@@ -44,8 +44,7 @@ test.
 - **One binary.** The web files, including a pinned copy of Three.js, are
   embedded in it. `go build` is the only build step: no Node, no C compiler, no
   outside downloads when the app runs.
-- **Container.** A small image from the same source. It gets one data volume when
-  milestone 2 adds saved maps.
+- **Container.** A small image from the same source, with one volume for maps.
 - **Storage.** One folder per map holding its heights, settings and undo
   history. No database.
 
@@ -54,45 +53,29 @@ small change if OpenSim ever allows them.
 
 ## Milestones
 
-Each one ends with something usable.
+Each one ends with something usable. Tasks and their status are tracked in Mila
+under the same numbers.
 
-**1. Generate, view, download** (built)
-- Choose any of the 16 sizes.
-- Generators: flat, rolling hills, mountains, island. Each has a seed, height
-  range, feature size and roughness.
-- 3D view with pan, zoom and rotate, a water plane and height-based colours.
-- `.r32` download, with the exact console command to load it.
-- Native build, container build and automated tests.
-- *Checked:* maps at 256, 768, 1024 and 4096 load into real OpenSim 0.9.3.0
-  regions the right way round, and `terrain save` gives back identical files.
+| | Milestone | What it adds |
+| --- | --- | --- |
+| M01 | Generate, view, download | **Built.** All 16 sizes, four generators, the 3D view, `.r32` |
+| M02 | Saving and the library | **Built.** Autosave, thumbnails, trash, search, tags, notes, snapshots, project files |
+| M03 | Files in and out | **Built.** `.r32`, `.raw`, `.ter`, images and TIFF both ways, fitting and turning uploads |
+| M04 | Sculpting | **Built.** Raise, lower, smooth, flatten, roughen, limits, snapping, lasting undo |
+| M05 | More brushes | Ramp, erode, terrace, clone, restore, stamps, comparing snapshots |
+| M06 | Areas and generator control | Selections, protected areas, presets, a gallery of seeds, height curve |
+| M07 | More landforms | Archipelago, canyons, mesas, volcano, dunes, coastline, lagoon, valley, sketch to terrain |
+| M08 | Natural processes | Rain erosion, rivers, beaches, terraces |
+| M09 | Paths, water and building areas | Layers, then roads, rivers, lakes, building pads, ridges, cliffs, harbours |
+| M10 | Bigger exchanges | OAR archives, real-world elevation, 3D models, map pictures |
 
-**2. Save, upload, continue**
-- Map library: name, open, duplicate, delete, autosave **(added)**.
-- Upload `.r32`, `.ter`, `.raw` and `.png`; download all four.
-- When an upload is the wrong size, choose to resample, crop or pad **(added)**.
+How the first four were checked:
 
-**3. Edit**
-- Brushes: raise, lower, smooth, flatten to a height, roughen, ramp. Adjustable
-  size, strength and falloff.
-- Undo and redo that survive a page reload **(added)**.
-- Cursor readout of position and height, and a brush ring on the ground
-  **(added)**.
-- Whole-map tools: raise or lower, rescale heights, smooth, flip, rotate.
-- *Done when* sculpting stays smooth at 4096 on an ordinary graphics card. The
-  target is 60 frames per second.
-
-**4. Richer control**
-- Water and thermal erosion, terraces, rivers, plateaus and beaches.
-- Combine generators in layers, keeping hand edits separate so that
-  regenerating does not lose them.
-- Masks: limit a generator, filter or brush to an area, height or slope.
-- Preview with OpenSim's four ground textures and their height ranges.
-
-**Later, if wanted**
-- One large map split across several neighbouring regions with matching edges.
-- Matching the edge of an existing neighbour.
-- Sending a map to a running region through OpenSim's remote admin interface.
-- Reading and writing terrain inside OAR archives.
+- Files load into real OpenSim 0.9.3.0 regions the right way round. `.r32` comes
+  back from `terrain save` identical; `.ter` and `.raw` within their precision.
+- TIFF and PNG reading is tested against files written by other programs.
+- Sculpting holds 60 frames a second at 4096 with brushes up to 512 m on an AMD
+  Radeon 8060S. Smoothing with the largest brush, 1024 m, runs at 30.
 
 ## Gaps filled with a default
 
@@ -103,7 +86,7 @@ The first and fourth were confirmed on 24 December 2026.
 | Who uses it? | One person or a trusted group. No accounts. |
 | How is it protected? | Listens on this machine only unless told otherwise. Optional shared password. HTTPS comes from a reverse proxy. |
 | Where do maps live? | On the server, in one data folder that is easy to back up. |
-| What happens to edits when regenerating? | The map is replaced and undo brings it back. Layers in milestone 4 remove the conflict. |
+| What happens to edits when regenerating? | The map is replaced and undo brings it back. Layers in M09 remove the conflict. |
 | Can a map be repeated? | Yes. The seed and settings are saved with it, and the same app version gives the same map. |
 | Two tabs on one map? | The older tab is told to reload instead of overwriting newer work. |
 | Which browsers? | Current desktop Chrome, Edge, Firefox and Safari. No phone or tablet editing. |
@@ -112,8 +95,8 @@ The first and fourth were confirmed on 24 December 2026.
 
 ## Main risks
 
-1. **Speed at 4096.** Milestone 1 includes the 4096 view so that a problem shows
-   up before the editor is built on top of it.
+1. **Speed at 4096.** Checked in M01 for viewing and in M04 for sculpting. Older
+   or built-in graphics cards have not been tried.
 2. **Mirrored or shifted maps.** Tested with a lopsided map loaded into a real
    region, not only by reading back the app's own files.
 3. **Erosion preview.** Erosion looks different at low resolution, so its quick

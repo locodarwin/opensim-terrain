@@ -103,3 +103,8 @@ dialog > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px
 #maps .pair button { padding: 3px 8px; font-size: 13px; }
 #no-maps { padding: 0 18px; color: var(--quiet); }
 #library-problem { padding: 0 18px 12px; color: var(--bad); }
+#pick[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#sculpt input:invalid { border-color: var(--bad); }
+#flatten-height .hint { margin-top: 4px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 13px; }
+dd { margin: 0; color: var(--quiet); }

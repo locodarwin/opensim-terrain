@@ -11,8 +11,8 @@ import (
 )
 
 // maxUploads is how many uploaded files wait to be turned into maps. Each can
-// take 256 MiB once decoded.
-const maxUploads = 3
+// take 256 MiB once decoded, though 64 MiB is usual for the largest region.
+const maxUploads = 6
 
 // maxUpload is the most an uploaded file can hold. A 4096 map in Second Life's
 // format, the largest a region can produce, is 208 MiB.

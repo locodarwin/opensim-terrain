@@ -5,7 +5,9 @@ look around it in 3D, and download a file that loads straight into a region.
 
 - Hills, mountains, islands and flat ground at every region size OpenSim
   supports: 256 to 4096 m, in steps of 256.
-- A library of saved maps with notes, tags, snapshots, undo and a 30-day trash.
+- Brushes to raise, lower, smooth, flatten and roughen the ground, with undo that
+  survives closing the page.
+- A library of saved maps with notes, tags, snapshots and a 30-day trash.
 - Imports `.r32`, `.raw`, `.r16`, `.ter`, `.png`, `.jpg` and `.tif`, including
   32-bit elevation files, and fits them to a region.
 - Exports `.r32`, `.ter`, `.raw`, 16-bit `.png` and 32-bit `.tif`.
@@ -74,7 +76,7 @@ Only one copy of the app can use a data folder at a time.
 
 ```sh
 go test ./...
-node --test web/test/tiles.test.mjs    # optional, needs Node
+node --test web/test/*.test.mjs    # optional, needs Node
 ```
 
 `tools/regiontest/run.sh` loads `.r32`, `.ter` and `.raw` files into real, throwaway OpenSim regions
