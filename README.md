@@ -197,7 +197,7 @@ OPENSIM_BIN=/path/to/opensim-0.9.3.0/bin tools/regiontest/run.sh map.r32
 ```
 
 `tools/publish.sh` builds the container image for Intel/AMD and ARM machines and
-publishes it where you say.
+publishes it where you say, or saves it as files for `docker load`.
 
 `tools/regiontest/admin.sh` does the same for sending, fetching and backups.
 `go run ./tools/fakesim` is a stand-in simulator for trying them without OpenSim.

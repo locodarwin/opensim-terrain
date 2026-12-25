@@ -74,7 +74,7 @@ under the same numbers.
 | M14 | Easier to use | **Built.** Folding panel, light and dark, help, progress and cancel, touch, a guided tour, version number |
 | M15 | Several regions | **Built.** Checks before download, splitting a large map, matching and editing neighbours |
 | M16 | Connected to a grid | **Built.** Send to and fetch from running regions, with backups and a list of regions |
-| M17 | Sharing it | Accounts and a documented web API: **built.** A published container image: ready, waiting for a decision on where |
+| M17 | Sharing it | Accounts and a documented web API: **built.** The container image goes to the SAN first, as files; not public for now |
 
 How they were checked:
 
