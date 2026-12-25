@@ -104,3 +104,21 @@ func nearest(g []float32) []float64 {
 	}
 	return out
 }
+
+// SeaFloor lowers ground that is at sea level or under it, more the further it
+// is from land. Measured heights only have the surface of the sea.
+func SeaFloor(ctx context.Context, m *Map, level float64, step int) error {
+	const slope, deepest = 0.08, 12
+	land := func(x, y int) bool { return float64(m.At(x, y)) > level+0.02 }
+	toLand, err := distances(ctx, m.W, land)
+	if err != nil {
+		return err
+	}
+	return m.eachRow(ctx, func(y int, row []float32) {
+		for x, h := range row {
+			if d := float64(toLand[y*m.W+x]) * float64(step); d > 0 {
+				row[x] = max(MinHeight, min(h, float32(level-min(deepest, 0.3+slope*d))))
+			}
+		}
+	})
+}

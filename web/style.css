@@ -99,7 +99,13 @@ textarea { width: 100%; resize: vertical; }
 #seeds:not([open]) { display: none; }
 #generate input:invalid, #fit input:invalid { border-color: var(--bad); }
 #fit select { max-width: 170px; }
-#fit-rest, #levels, #keep-options { display: flex; flex-direction: column; gap: 10px; }
+#fit-rest, #levels, #keep-options, #world { display: flex; flex-direction: column; gap: 10px; }
+#world-map { width: 100%; border-radius: 6px; cursor: move; touch-action: none; background: var(--line); }
+#world-map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#world-heights .row select { max-width: 120px; }
+#world-heights .unit input[type=number] { width: 64px; }
+#files form select { min-width: 0; }
+#model input:invalid { border-color: var(--bad); }
 #upload-name { font-weight: 600; overflow-wrap: anywhere; }
 .unit { color: var(--quiet); white-space: nowrap; }
 .unit input { color: var(--text); }

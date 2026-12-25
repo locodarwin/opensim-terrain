@@ -3,52 +3,101 @@ package format
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+
+	"github.com/locodarwin/opensim-terrain/internal/terrain"
 )
 
 var errTIFF = errors.New("the TIFF file is damaged")
 
+func isTIFF(head []byte) bool {
+	for _, magic := range []string{"II*\x00", "MM\x00*", "II+\x00", "MM\x00+"} {
+		if bytes.HasPrefix(head, []byte(magic)) {
+			return true
+		}
+	}
+	return false
+}
+
 type ifd struct {
-	data  []byte
-	order binary.ByteOrder
-	tags  map[uint16][]uint64
+	file    io.ReaderAt
+	size    uint64
+	order   binary.ByteOrder
+	tags    map[uint16][]uint64
+	doubles map[uint16][]float64
+	texts   map[uint16]string
+}
+
+// read gives a piece of the file, or nil if it isn't all there.
+func (d *ifd) read(at, n uint64) []byte {
+	if at > d.size || n > d.size-at {
+		return nil
+	}
+	b := make([]byte, n)
+	if _, err := d.file.ReadAt(b, int64(at)); err != nil && err != io.EOF {
+		return nil
+	}
+	return b
 }
 
 // readIFD reads the tags of a TIFF file's first image.
-func readIFD(data []byte) (*ifd, error) {
-	d := &ifd{data: data, order: binary.LittleEndian, tags: map[uint16][]uint64{}}
-	if len(data) < 8 {
+func readIFD(file io.ReaderAt, size int64) (*ifd, error) {
+	d := &ifd{file: file, size: uint64(size), order: binary.LittleEndian,
+		tags: map[uint16][]uint64{}, doubles: map[uint16][]float64{}, texts: map[uint16]string{}}
+	head := d.read(0, 16)
+	if head == nil {
 		return nil, errTIFF
 	}
-	if data[0] == 'M' {
+	if head[0] == 'M' {
 		d.order = binary.BigEndian
 	}
-	at := uint64(d.order.Uint32(data[4:]))
-	if at+2 > uint64(len(data)) {
+	// Files over 4 GB use wider numbers for places in the file.
+	big := d.order.Uint16(head[2:]) == 43
+	at, entry, inline := uint64(d.order.Uint32(head[4:])), uint64(12), uint64(4)
+	word := func(b []byte) uint64 { return uint64(d.order.Uint32(b)) }
+	var count uint64
+	if big {
+		at, entry, inline, word = d.order.Uint64(head[8:]), 20, 8, d.order.Uint64
+		b := d.read(at, 8)
+		if b == nil {
+			return nil, errTIFF
+		}
+		count, at = d.order.Uint64(b), at+8
+	} else {
+		b := d.read(at, 2)
+		if b == nil {
+			return nil, errTIFF
+		}
+		count, at = uint64(d.order.Uint16(b)), at+2
+	}
+	if count > 4096 {
 		return nil, errTIFF
 	}
-	count := uint64(d.order.Uint16(data[at:]))
-	if at+2+count*12 > uint64(len(data)) {
+	all := d.read(at, count*entry)
+	if all == nil {
 		return nil, errTIFF
 	}
 	for i := range count {
-		e := data[at+2+i*12:]
-		tag, kind, n := d.order.Uint16(e), d.order.Uint16(e[2:]), uint64(d.order.Uint32(e[4:]))
-		size := map[uint16]uint64{1: 1, 3: 2, 4: 4, 5: 8}[kind]
-		if size == 0 || n > uint64(len(data)) {
+		e := all[i*entry:]
+		tag, kind, n := d.order.Uint16(e), d.order.Uint16(e[2:]), word(e[4:])
+		size := map[uint16]uint64{1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 12: 8, 16: 8}[kind]
+		if size == 0 || n > d.size/size {
 			continue
 		}
-		v := e[8:12]
-		if size*n > 4 {
-			from := uint64(d.order.Uint32(v))
-			if from+size*n > uint64(len(data)) {
+		v := e[entry-inline : entry]
+		if size*n > inline {
+			if v = d.read(word(v), size*n); v == nil {
 				continue
 			}
-			v = data[from : from+size*n]
+		}
+		if kind == 2 {
+			d.texts[tag] = string(v[:n])
+			continue
 		}
 		values := make([]uint64, n)
 		for j := range values {
@@ -61,7 +110,15 @@ func readIFD(data []byte) (*ifd, error) {
 				values[j] = uint64(d.order.Uint32(v[j*4:]))
 			case 5:
 				values[j] = uint64(d.order.Uint32(v[j*8:])) / max(1, uint64(d.order.Uint32(v[j*8+4:])))
+			case 12, 16:
+				values[j] = d.order.Uint64(v[j*8:])
 			}
+		}
+		if kind == 12 {
+			for _, v := range values {
+				d.doubles[tag] = append(d.doubles[tag], math.Float64frombits(v))
+			}
+			continue
 		}
 		d.tags[tag] = values
 	}
@@ -79,64 +136,108 @@ func (d *ifd) one(tag uint16, fallback uint64) int {
 // use: 8, 16 and 32-bit whole numbers and 32 and 64-bit floats, in strips or
 // tiles, uncompressed or with PackBits, LZW or Deflate.
 func decodeTIFF(data []byte) (*Grid, error) {
-	d, err := readIFD(data)
+	d, err := readIFD(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, err
 	}
-	w, h := d.one(256, 0), d.one(257, 0)
-	if err := checkSamples(w, h); err != nil {
+	p, err := d.picture()
+	if err != nil {
 		return nil, err
 	}
-	bits, channels, format := d.one(258, 1), d.one(277, 1), d.one(339, 1)
-	compression, predictor := d.one(259, 1), d.one(317, 1)
-	if channels < 1 || channels > 8 || channels > 1 && d.one(284, 1) != 1 {
+	if err := checkSamples(p.w, p.h); err != nil {
+		return nil, err
+	}
+	g := &Grid{Kind: TIFF, W: p.w, H: p.h, Heights: make([]float32, p.w*p.h)}
+	err = p.each(context.Background(), d.file, 0, 0, p.w, p.h, func(x, y int, v float32) { g.Heights[(p.h-1-y)*p.w+x] = v })
+	if err != nil {
+		return nil, err
+	}
+	g.describeTIFF(d, p.format, p.bits)
+	return g, nil
+}
+
+// picture is how a TIFF file's samples are laid out: in tiles, or in strips,
+// which are tiles as wide as the image.
+type picture struct {
+	d                                              *ifd
+	w, h, tw, th, across                           int
+	bits, channels, format, compression, predictor int
+	offsets, counts                                []uint64
+	sample                                         func(b []byte) float32
+}
+
+func (d *ifd) picture() (*picture, error) {
+	p := &picture{d: d, w: d.one(256, 0), h: d.one(257, 0), bits: d.one(258, 1), channels: d.one(277, 1), format: d.one(339, 1),
+		compression: d.one(259, 1), predictor: d.one(317, 1), offsets: d.tags[273], counts: d.tags[279]}
+	if p.w < 2 || p.h < 2 || p.w > 1<<20 || p.h > 1<<20 {
+		return nil, errors.New("the size of this TIFF isn't usable")
+	}
+	if p.channels < 1 || p.channels > 8 || p.channels > 1 && d.one(284, 1) != 1 {
 		return nil, errors.New("this TIFF keeps its colours apart, which isn't supported; save it as greyscale")
 	}
-	sample := d.sample(bits, format)
-	if sample == nil || d.one(262, 1) == 3 {
-		return nil, fmt.Errorf("this kind of TIFF (%d-bit) isn't supported; save it as 16 or 32-bit greyscale", bits)
+	p.sample = d.sample(p.bits, p.format)
+	if p.sample == nil || d.one(262, 1) == 3 {
+		return nil, fmt.Errorf("this kind of TIFF (%d-bit) isn't supported; save it as 16 or 32-bit greyscale", p.bits)
 	}
-	// Strips are tiles as wide as the image.
-	tw, th := w, min(h, d.one(278, uint64(h)))
-	offsets, counts := d.tags[273], d.tags[279]
+	p.tw, p.th = p.w, min(p.h, d.one(278, uint64(p.h)))
 	if d.tags[322] != nil {
-		tw, th = d.one(322, 0), d.one(323, 0)
-		offsets, counts = d.tags[324], d.tags[325]
+		p.tw, p.th = d.one(322, 0), d.one(323, 0)
+		p.offsets, p.counts = d.tags[324], d.tags[325]
 	}
-	if tw < 1 || th < 1 || checkSamples(max(2, tw), max(2, th)) != nil {
+	if p.tw < 1 || p.th < 1 || checkSamples(max(2, p.tw), max(2, p.th)) != nil {
 		return nil, errTIFF
 	}
-	across, down := (w+tw-1)/tw, (h+th-1)/th
-	if len(offsets) < across*down || len(counts) < across*down {
+	p.across = (p.w + p.tw - 1) / p.tw
+	if n := p.across * ((p.h + p.th - 1) / p.th); len(p.offsets) < n || len(p.counts) < n {
 		return nil, errTIFF
 	}
-	pixel := bits / 8 * channels
-	g := &Grid{Kind: TIFF, W: w, H: h, Heights: make([]float32, w*h)}
-	for i := range across * down {
-		rows := th
-		if d.tags[322] == nil {
-			rows = min(th, h-i*th) // the last strip can be short
+	return p, nil
+}
+
+// each gives the samples of part of the image, y running down from the top.
+// It works on several tiles at once, so put must only touch its own place.
+func (p *picture) each(ctx context.Context, f io.ReaderAt, x0, y0, w, h int, put func(x, y int, v float32)) error {
+	d := *p.d
+	d.file = f
+	var list []int
+	for ty := y0 / p.th; ty*p.th < y0+h; ty++ {
+		for tx := x0 / p.tw; tx*p.tw < x0+w; tx++ {
+			list = append(list, ty*p.across+tx)
 		}
-		if offsets[i]+counts[i] > uint64(len(data)) {
-			return nil, errTIFF
+	}
+	pixel := p.bits / 8 * p.channels
+	problems := make([]error, len(list))
+	err := terrain.Parallel(ctx, len(list), func(k int) {
+		i := list[k]
+		left, top, rows := i%p.across*p.tw, i/p.across*p.th, p.th
+		if p.d.tags[322] == nil {
+			rows = min(p.th, p.h-top) // the last strip can be short
 		}
-		b, err := unpack(data[offsets[i]:offsets[i]+counts[i]], compression, tw*rows*pixel)
-		if err != nil {
-			return nil, err
-		}
-		if err := d.unpredict(b, predictor, tw, bits/8, channels); err != nil {
-			return nil, err
-		}
-		x0, y0 := i%across*tw, i/across*th
-		for y := y0; y < min(h, y0+rows); y++ {
-			row := g.Heights[(h-1-y)*w:]
-			for x := x0; x < min(w, x0+tw); x++ {
-				row[x] = sample(b[((y-y0)*tw+x-x0)*pixel:])
+		var b []byte
+		if p.counts[i] > 0 || p.d.tags[322] == nil {
+			raw := d.read(p.offsets[i], p.counts[i])
+			if raw == nil {
+				problems[k] = errTIFF
+				return
+			}
+			if b, problems[k] = unpack(raw, p.compression, p.tw*rows*pixel); problems[k] != nil {
+				return
+			}
+			if problems[k] = d.unpredict(b, p.predictor, p.tw, p.bits/8, p.channels); problems[k] != nil {
+				return
 			}
 		}
-	}
-	g.describeTIFF(d, format, bits)
-	return g, nil
+		for y := max(y0, top); y < min(y0+h, top+rows, p.h); y++ {
+			for x := max(x0, left); x < min(x0+w, left+p.tw, p.w); x++ {
+				if b == nil { // a tile that was left out has no data
+					put(x, y, float32(math.NaN()))
+					continue
+				}
+				put(x, y, p.sample(b[((y-top)*p.tw+x-left)*pixel:]))
+			}
+		}
+	})
+	return errors.Join(append(problems, err)...)
 }
 
 func (d *ifd) sample(bits, format int) func(b []byte) float32 {

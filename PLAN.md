@@ -67,7 +67,7 @@ under the same numbers.
 | M07 | More landforms | **Built.** Archipelago, canyons, mesas, volcano, dunes, coastline, lagoon, valley, sketch to terrain |
 | M08 | Natural processes | **Built.** Rain erosion, rivers, beaches, terraces |
 | M09 | Paths, water and building areas | **Built.** Layers, roads, rivers, channels, lakes, harbours, building pads, ridges, valleys, cliffs |
-| M10 | Bigger exchanges | OAR archives, real-world elevation, 3D models, map pictures |
+| M10 | Bigger exchanges | **Built.** OAR archives, real-world elevation, 3D models, map pictures |
 | M11 | Whole-map tools | Move, copy and turn areas; restretch, smooth, flip, resize and combine maps; lower the edges into the sea |
 | M12 | Measuring and reading a map | Readout under the pointer, top-down view, mini-map, profiles, contours, grids, steepness and height colours |
 | M13 | Seeing it as in-world | Walk and fly, ground textures, sun, shadows, water, neighbours, trees and an avatar for scale |
@@ -76,10 +76,13 @@ under the same numbers.
 | M16 | Connected to a grid | Send to and fetch from running regions, with backups and a list of regions |
 | M17 | Sharing it | Accounts, a documented web API, a published container image |
 
-How the first nine were checked:
+How they were checked:
 
 - Files load into real OpenSim 0.9.3.0 regions the right way round. `.r32` comes
   back from `terrain save` identical; `.ter` and `.raw` within their precision.
+- An archive saved by a real region is read back, and a real region uses the map
+  picture as its tile. Models open in other software, and printable ones are closed.
+- Elevation files from three public sources (SRTM, Copernicus and USGS) are read.
 - TIFF and PNG reading is tested against files written by other programs.
 - Sculpting holds 60 frames a second at 4096 with brushes up to 512 m on an AMD
   Radeon 8060S. Smoothing, eroding and long ramps with the largest brush, 1024 m,

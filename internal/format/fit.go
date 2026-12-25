@@ -110,7 +110,12 @@ func (g *Grid) Fit(ctx context.Context, f Fit) (*terrain.Map, int, error) {
 
 // stretch resamples a w by h grid, read through at, to toW by toH.
 func stretch(ctx context.Context, w, h, toW, toH int, at func(x, y int) float32) ([]float32, error) {
-	across, up := weights(w, toW), weights(h, toH)
+	return resample(ctx, w, weights(w, toW), weights(h, toH), h, at)
+}
+
+// resample mixes a grid of w by h samples into one for each pair of taps.
+func resample(ctx context.Context, w int, across, up []tap, h int, at func(x, y int) float32) ([]float32, error) {
+	toW, toH := len(across), len(up)
 	// First across each row, then up each column.
 	wide, out := make([]float32, toW*h), make([]float32, toW*toH)
 	err := terrain.Parallel(ctx, h, func(y int) {
@@ -164,12 +169,17 @@ func (t tap) of(at func(i int) float32) float32 {
 // weights works out how n samples become size of them, with both ends lined
 // up. Enlarging draws a smooth curve through the samples; shrinking averages.
 func weights(n, size int) []tap {
+	return spread(n, size, 0, float64(n-1)/float64(size-1))
+}
+
+// spread works out how to take size samples from n, the first at start and
+// then every scale.
+func spread(n, size int, start, scale float64) []tap {
 	taps := make([]tap, size)
-	scale := float64(n-1) / float64(size-1)
 	for i := range taps {
-		at := float64(i) * scale
-		if n == size {
-			taps[i] = tap{from: i, parts: []float32{1}, bound: -1}
+		at := max(0, min(float64(n-1), start+float64(i)*scale))
+		if scale == 1 && at == math.Trunc(at) {
+			taps[i] = tap{from: int(at), parts: []float32{1}, bound: -1}
 			continue
 		}
 		var from, to int

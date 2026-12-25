@@ -11,6 +11,7 @@ import (
 	"image/color"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"math"
 	"path/filepath"
 	"regexp"
@@ -47,6 +48,45 @@ type Grid struct {
 	Kinds []string
 	// Note is something worth telling the person.
 	Note string
+	// Parts names the regions in an archive that has several.
+	Parts []string
+	// Water is the region's water level, if the file has it.
+	Water float64
+	// Elevation is set for a piece of the real world, instead of Heights.
+	Elevation *Elevation
+}
+
+// How says how to read a file. The zero value means guess.
+type How struct {
+	Kind  string // for a file without a header, what it holds
+	Width int    // and how many samples are in a row
+	Part  int    // which of the regions in an archive
+}
+
+// Open reads a height file, leaving in it what isn't needed yet. The file has
+// to stay for as long as an Elevation from it is used.
+func Open(name string, f io.ReaderAt, size int64, how How) (*Grid, error) {
+	var head [8]byte
+	f.ReadAt(head[:], 0) // a short file is dealt with below
+	switch ext := strings.ToLower(filepath.Ext(name)); {
+	case ext == ".oar":
+		return decodeOAR(f, size, how)
+	case ext == ".hgt":
+		return decodeHGT(name, f, size)
+	case isTIFF(head[:]):
+		d, err := readIFD(f, size)
+		if err != nil {
+			return nil, err
+		}
+		if e, err := d.elevation(); e != nil || err != nil {
+			return &Grid{Kind: TIFF, Metres: true, Elevation: e}, err
+		}
+	}
+	data := make([]byte, size)
+	if _, err := io.ReadFull(io.NewSectionReader(f, 0, size), data); err != nil {
+		return nil, err
+	}
+	return Decode(name, data, how.Kind, how.Width)
 }
 
 // Decode reads a height file. For files without a header, kind and width say
@@ -58,14 +98,14 @@ func Decode(name string, data []byte, kind string, width int) (*Grid, error) {
 	switch {
 	case bytes.HasPrefix(data, []byte("TERRAGENTERRAIN ")):
 		g, err = decodeTerragen(data)
-	case bytes.HasPrefix(data, []byte("II*\x00")), bytes.HasPrefix(data, []byte("MM\x00*")):
+	case isTIFF(data):
 		g, err = decodeTIFF(data)
 	case bytes.HasPrefix(data, []byte("\x89PNG")), bytes.HasPrefix(data, []byte("\xff\xd8\xff")):
 		g, err = decodeImage(data)
 	case ext == ".r32" || ext == ".f32" || ext == ".raw" || ext == ".r16" || ext == ".r8":
 		g, err = decodeRaw(ext, data, kind, width)
 	default:
-		return nil, errors.New("this kind of file isn't supported; use .r32, .raw, .ter, .png, .jpg or .tif")
+		return nil, errors.New("this kind of file isn't supported; use .r32, .raw, .ter, .png, .jpg, .tif, .hgt or .oar")
 	}
 	if err != nil {
 		return nil, err

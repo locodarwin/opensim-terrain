@@ -41,6 +41,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		"DELETE /api/maps/{id}/snapshots/{snapshot}": s.deleteSnapshot,
 		"GET /api/maps/{id}/download":                s.download,
 		"GET /api/maps/{id}/loss":                    s.loss,
+		"GET /api/maps/{id}/picture":                 s.picture,
+		"GET /api/maps/{id}/model":                   s.model,
+		"GET /api/uploads/{id}/picture.jpg":          s.uploadPicture,
 		"GET /api/maps/{id}/project":                 s.project,
 		"POST /api/preview":                          s.preview,
 		"POST /api/uploads":                          s.upload,
@@ -220,6 +223,7 @@ type source struct {
 	Generate *terrain.Params `json:"generate"`
 	Upload   string          `json:"upload"`
 	Fit      *format.Fit     `json:"fit"`
+	Area     *format.Area    `json:"area"` // instead of fit, for a piece of the real world
 	Snapshot string          `json:"snapshot"`
 	Process  *process        `json:"process"`
 	Into     *into           `json:"into"`
@@ -260,7 +264,7 @@ func (s *server) make(ctx context.Context, src source, step int) (*made, error) 
 		}
 		m, err := terrain.Generate(ctx, p)
 		return &made{heights: m, params: &p, name: strings.ToUpper(p.Kind[:1]) + p.Kind[1:], label: "Generate " + p.Kind}, err
-	case src.Upload != "" && src.Fit != nil:
+	case src.Upload != "" && (src.Fit != nil || src.Area != nil):
 		up := s.uploads.get(src.Upload)
 		if up == nil {
 			return nil, badRequest("the uploaded file is gone; upload it again")
@@ -268,6 +272,13 @@ func (s *server) make(ctx context.Context, src source, step int) (*made, error) 
 		g := up.decoded()
 		if g == nil {
 			return nil, badRequest("the uploaded file hasn't been read")
+		}
+		if (g.Elevation != nil) != (src.Area != nil) {
+			return nil, badRequest("the request doesn't say how to use this kind of file")
+		}
+		if src.Area != nil {
+			m, limited, err := s.uploads.area(ctx, up, g, *src.Area, max(1, step))
+			return &made{heights: m, name: up.name, label: "Import " + up.name, limited: limited}, err
 		}
 		if err := src.Fit.Check(); err != nil {
 			return nil, badRequest(err.Error())
@@ -657,7 +668,25 @@ type uploadView struct {
 	Size    int      `json:"size"`
 	Note    string   `json:"note"`
 	Problem string   `json:"problem"`
-	Map     *mapView `json:"map,omitempty"` // set if the file was a project, which is already added
+	Parts   []string `json:"parts,omitempty"` // the regions of an archive
+	Part    int      `json:"part"`
+	Water   float64  `json:"water,omitempty"`
+	World   *world   `json:"world,omitempty"` // set for a piece of the real world
+	Map     *mapView `json:"map,omitempty"`   // set if the file was a project, which is already added
+}
+
+// world describes measured heights of the real world. Distances are in metres.
+type world struct {
+	East  float64 `json:"east"` // from one sample to the next
+	North float64 `json:"north"`
+	Wide  float64 `json:"wide"` // all of it
+	High  float64 `json:"high"`
+	Most  float64 `json:"most"`  // the largest square in it
+	Void  float64 `json:"void"`  // the share without data
+	Place string  `json:"place"` // where it is
+	// A good place to start, in metres from the south-west.
+	MiddleEast  float64 `json:"middleEast"`
+	MiddleNorth float64 `json:"middleNorth"`
 }
 
 // upload takes a file as the request's body.
@@ -667,11 +696,15 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	defer s.leave()
-	up, err := s.uploads.add(store.CleanName(name), http.MaxBytesReader(w, r.Body, maxUpload))
+	most := int64(maxUpload)
+	if strings.EqualFold(path.Ext(name), ".oar") {
+		most = maxArchive // only the terrain is kept
+	}
+	up, err := s.uploads.add(store.CleanName(name), http.MaxBytesReader(w, r.Body, most))
 	if err != nil {
 		return err
 	}
-	if strings.EqualFold(path.Ext(name), ".zip") {
+	if strings.EqualFold(path.Ext(up.name), ".zip") {
 		defer s.uploads.remove(up.id)
 		f, err := os.Open(s.uploads.path(up.id))
 		if err != nil {
@@ -689,7 +722,7 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) error {
 		v := view(m)
 		return sendJSON(w, uploadView{Map: &v})
 	}
-	return s.describeUpload(w, up, "", 0)
+	return s.describeUpload(w, up, format.How{})
 }
 
 // readUpload reads an uploaded file again, as the person says.
@@ -697,6 +730,7 @@ func (s *server) readUpload(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Kind  string `json:"kind"`
 		Width int    `json:"width"`
+		Part  int    `json:"part"`
 	}
 	if err := readJSON(w, r, &body); err != nil {
 		return err
@@ -712,21 +746,27 @@ func (s *server) readUpload(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	defer s.leave()
-	return s.describeUpload(w, up, body.Kind, body.Width)
+	return s.describeUpload(w, up, format.How{Kind: body.Kind, Width: body.Width, Part: body.Part})
 }
 
-func (s *server) describeUpload(w http.ResponseWriter, up *upload, kind string, width int) error {
-	g, err := s.uploads.decode(up, kind, width)
+func (s *server) describeUpload(w http.ResponseWriter, up *upload, how format.How) error {
+	g, err := s.uploads.decode(up, how)
 	if err != nil {
 		if ext := strings.ToLower(path.Ext(up.name)); ext == ".raw" || ext == ".r16" {
-			return sendJSON(w, uploadView{ID: up.id, Name: up.name, Problem: err.Error(), Kind: kind, W: width,
+			return sendJSON(w, uploadView{ID: up.id, Name: up.name, Problem: err.Error(), Kind: how.Kind, W: how.Width,
 				Kinds: []string{format.LLRaw, format.Raw16, format.Raw16BE, format.R32, format.Raw8}})
 		}
 		s.uploads.remove(up.id)
 		return badRequest(err.Error())
 	}
-	return sendJSON(w, uploadView{ID: up.id, Name: up.name, Kind: g.Kind, Kinds: g.Kinds, W: g.W, H: g.H,
-		Metres: g.Metres, Low: g.Low, High: g.High, Size: g.Suggest(), Note: g.Note})
+	v := uploadView{ID: up.id, Name: up.name, Kind: g.Kind, Kinds: g.Kinds, W: g.W, H: g.H,
+		Metres: g.Metres, Low: g.Low, High: g.High, Size: g.Suggest(), Note: g.Note, Parts: g.Parts, Part: how.Part, Water: g.Water}
+	if e := g.Elevation; e != nil {
+		v.W, v.H, v.Low, v.High, v.Size = e.W, e.H, e.Low, e.High, 1024
+		v.World = &world{e.East, e.North, e.East * float64(e.W), e.North * float64(e.H), e.Most(), e.Void, e.Place,
+			e.MiddleEast * e.East * float64(e.W), e.MiddleNorth * e.North * float64(e.H)}
+	}
+	return sendJSON(w, v)
 }
 
 func (s *server) dropUpload(w http.ResponseWriter, r *http.Request) error {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
@@ -8,6 +9,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -192,4 +195,51 @@ func TestOtherWebsitesCannotChangeMaps(t *testing.T) {
 	if w.Code != 403 {
 		t.Errorf("a request from another website gave %d", w.Code)
 	}
+}
+
+func TestArchivesModelsAndPictures(t *testing.T) {
+	c := client{t, handler(t, "")}
+	data, err := os.ReadFile("../format/testdata/geo-degrees.tif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// In a ZIP, as elevation data often comes.
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	f, _ := z.Create("data/n49e010.tif")
+	f.Write(data)
+	z.Close()
+	var up uploadView
+	json.Unmarshal(c.do("POST", "/api/uploads?name=n49.zip", b.Bytes(), 200).Body.Bytes(), &up)
+	if up.World == nil || up.Name != "n49e010.tif" || up.World.Most < 4300 || up.World.Most > 4310 {
+		t.Fatalf("%+v %+v", up, up.World)
+	}
+	if got := c.do("GET", "/api/uploads/"+up.ID+"/picture.jpg", nil, 200); got.Header().Get("Content-Type") != "image/jpeg" {
+		t.Error("no picture of the data")
+	}
+	area := `{"upload":"` + up.ID + `","area":{"size":256,"across":1024,"east":2000,"north":2000,"stretch":4,"base":10}}`
+	c.do("POST", "/api/preview", json.RawMessage(`{"step":4,"source":`+area+`}`), 200)
+	c.do("POST", "/api/preview", json.RawMessage(`{"step":1,"source":{"upload":"`+up.ID+`","fit":{"size":256}}}`), 400)
+	m := c.json("POST", "/api/maps", json.RawMessage(`{"name":"Peak","water":12,"source":`+area+`}`))
+	if low := slices.Min(c.heights(m.ID)); low != 10 {
+		t.Errorf("the lowest ground is at %v", low)
+	}
+
+	at := "/api/maps/" + m.ID
+	img, err := png.Decode(c.do("GET", at+"/picture?side=128", nil, 200).Body)
+	if err != nil || img.Bounds().Dx() != 128 {
+		t.Error("the picture isn't right", err)
+	}
+	for _, bad := range []string{"/picture?side=1e9", "/picture?side=x", "/model?format=glb&every=0", "/model?format=stl&width=NaN", "/model?format=obj"} {
+		c.do("GET", at+bad, nil, 400)
+	}
+	got := c.do("GET", at+"/model?format=stl&every=8&name=My+print", nil, 200)
+	if d := got.Header().Get("Content-Disposition"); !strings.Contains(d, `"My-print.stl"`) || got.Body.Len() < 84+32*32*2*50 {
+		t.Error(d, got.Body.Len())
+	}
+	if got := c.do("GET", at+"/model?format=glb&sea=1", nil, 200).Body.Bytes(); string(got[:4]) != "glTF" {
+		t.Error("not a GLB file")
+	}
+	c.do("POST", "/api/uploads?name=x.oar", []byte("not an archive"), 400)
+	c.do("POST", "/api/uploads?name=x.zip", []byte("not a zip"), 400)
 }

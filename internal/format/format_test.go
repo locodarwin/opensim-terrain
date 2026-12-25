@@ -42,11 +42,14 @@ func TestFilesFromOtherPrograms(t *testing.T) {
 	}
 	short := func(i int) float64 { return float64(binary.LittleEndian.Uint16(u16[i*2:])) }
 	files, _ := filepath.Glob("testdata/*.[tp][in][fg]")
-	if len(files) != 12 {
+	if len(files) != 13 {
 		t.Fatalf("%d files", len(files))
 	}
 	for _, file := range files {
 		name := filepath.Base(file)
+		if strings.HasPrefix(name, "geo") {
+			continue // see TestGeoTIFF
+		}
 		g := decode(t, name, load(t, name))
 		if g.W != w || g.H != h {
 			t.Errorf("%s: %d x %d", name, g.W, g.H)
@@ -253,10 +256,12 @@ func FuzzDecode(f *testing.F) {
 		b, _ := os.ReadFile(name)
 		f.Add(filepath.Base(name), b)
 	}
+	f.Add("N10E010.hgt", make([]byte, 8))
+	f.Add("x.oar", make([]byte, 1024))
 	f.Add("x.ter", []byte("TERRAGENTERRAIN SIZE\x01\x00\x00\x00ALTW\x01\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00"))
 	f.Fuzz(func(t *testing.T, name string, data []byte) {
-		g, err := Decode(name, data, "", 0)
-		if err == nil && len(g.Heights) != g.W*g.H {
+		g, err := Open(name, bytes.NewReader(data), int64(len(data)), How{})
+		if err == nil && g.Elevation == nil && len(g.Heights) != g.W*g.H {
 			t.Errorf("%d heights for %d x %d", len(g.Heights), g.W, g.H)
 		}
 	})

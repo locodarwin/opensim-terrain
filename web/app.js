@@ -587,7 +587,51 @@ function showExport() {
   $('load').hidden = !['r32', 'ter', 'raw'].includes(exportForm.format.value);
   const size = draft && !map ? draft.size : map?.size;
   $('ini').textContent = `SizeX = ${size}\nSizeY = ${size}`;
+  $('tile-ini').textContent = `MaptileStaticFile = /path/to/${mapPictureName()}.png`;
+  showModel(size);
 }
+
+// Names a file after the map.
+const nameFor = () => cleanFileName($('file-name').value.trim() || map?.name || draft?.name || '');
+const mapPictureName = () => `${nameFor()}-map`;
+
+const modelForm = $('model').elements;
+function showModel(size) {
+  const every = modelForm.every;
+  if (every.dataset.size !== String(size)) {
+    every.dataset.size = size;
+    every.replaceChildren(...[1, 2, 4, 8, 16].filter((n) => size / n >= 32 && size / n <= 4096).map((n) => {
+      const points = Math.ceil((size - 1) / n) + 1;
+      return new Option(`${n === 1 ? 'every metre' : `every ${n} m`}, ${(points * points / 1e6).toFixed(points > 1000 ? 0 : 1)} M points`, n);
+    }));
+    every.value = Math.max(1, size / 1024 <= 1 ? 1 : 2 ** Math.ceil(Math.log2(size / 1024)));
+  }
+  const print = modelForm.format.value === 'stl';
+  for (const row of document.querySelectorAll('[data-model]')) row.hidden = !print;
+  $('model-sea').textContent = print ? 'Print the water as a level surface' : 'Add the water';
+}
+$('model').addEventListener('input', () => showModel(modelForm.every.dataset.size));
+
+// Saves something the server makes from the map as it is now.
+async function saveMade(url) {
+  try {
+    await ensureSaved();
+    await saver.idle();
+    save(url());
+  } catch (err) {
+    failed(err);
+  }
+}
+$('model').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const { format, every, stretch, width, base, sea } = modelForm;
+  saveMade(() => api.modelURL(map.id, { format: format.value, every: every.value, stretch: stretch.value, width: width.value, base: base.value, name: nameFor(), ...(sea.checked && { sea: 1 }) }));
+});
+$('map-picture').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const side = e.target.elements.side.value;
+  saveMade(() => api.pictureURL(map.id, { name: mapPictureName(), ...(side && { side }) }));
+});
 
 // Says what the chosen format would change, measured on this map.
 let lossTurn = 0;
@@ -740,6 +784,7 @@ const importer = new Importer({
   propose, sizes,
   failed: refused,
   opened: (m) => open(m.id),
+  water: (level) => { if (!map) setWater(level); },
   busy: (text) => { generator.stop(); choose($('tab-files')); status(text); },
 });
 const library = new Library({

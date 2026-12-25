@@ -42,7 +42,8 @@ export const addSnapshot = (id, name) => json('POST', `${at(id)}/snapshots`, { n
 export const deleteSnapshot = (id, snapshot) => json('DELETE', `${at(id)}/snapshots/${snapshot}`);
 export const loss = (id, format) => json('GET', `${at(id)}/loss?${query({ format })}`);
 export const upload = (file) => json('POST', `api/uploads?${query({ name: file.name })}`, file);
-export const readUpload = (id, kind, width) => json('POST', `api/uploads/${id}`, { kind, width });
+export const readUpload = (id, how) => json('POST', `api/uploads/${id}`, how);
+export const uploadPictureURL = (id) => `api/uploads/${id}/picture.jpg`;
 export const dropUpload = (id) => send('DELETE', `api/uploads/${id}`).catch(() => {});
 
 export const listPresets = () => json('GET', 'api/presets');
@@ -60,6 +61,8 @@ export const stampValues = async (id) => new Float32Array(await (await send('GET
 
 export const thumbURL = (m) => `${at(m.id)}/thumb.png?${query({ rev: m.rev, water: m.water })}`;
 export const downloadURL = (id, format, name) => `${at(id)}/download?${query({ format, name })}`;
+export const pictureURL = (id, options) => `${at(id)}/picture?${query(options)}`;
+export const modelURL = (id, options) => `${at(id)}/model?${query(options)}`;
 export const projectURL = (id) => `${at(id)}/project`;
 
 // Heights come as .r32, which is little-endian, as is every platform a current

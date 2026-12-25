@@ -334,8 +334,8 @@
   <div id="files" class="tab" role="tabpanel" aria-labelledby="tab-files" hidden>
     <h2>Import</h2>
     <button type="button" id="choose-file">Choose a file…</button>
-    <input id="file" type="file" hidden accept=".r32,.f32,.raw,.r16,.r8,.ter,.png,.jpg,.jpeg,.tif,.tiff,.zip">
-    <p class="hint">Or drop one anywhere on the page: .r32, .raw, .r16, .ter, .png, .jpg, .tif, or a project .zip</p>
+    <input id="file" type="file" hidden accept=".r32,.f32,.raw,.r16,.r8,.ter,.png,.jpg,.jpeg,.tif,.tiff,.zip,.oar,.hgt,.gz">
+    <p class="hint">Or drop one anywhere on the page: .r32, .raw, .r16, .ter, .png, .jpg, .tif, a region's .oar, real-world elevation (GeoTIFF or .hgt), or a project .zip</p>
     <form id="fit" autocomplete="off" hidden>
       <p id="upload-name"></p>
       <p id="fit-note" class="note" hidden></p>
@@ -347,12 +347,27 @@
         <option value="raw8">8-bit heights</option>
       </select></label>
       <label class="row" id="width-row">Width in samples <input name="width" type="number" min="2" max="65536" step="1"></label>
+      <label class="row" id="part-row">Region <select name="part"></select></label>
       <div id="fit-rest">
+        <div id="world" class="group">
+          <canvas id="world-map" tabindex="0" role="img" aria-label="Map of the file. Drag the square, or use the arrow keys, to choose an area."></canvas>
+          <label class="slider">Covers <output name="coversOut"></output>
+            <input name="covers" type="range" min="0" max="1" step="any"></label>
+        </div>
         <div id="levels">
           <label class="row">Height of black <span class="unit"><input name="low" type="number" min="-100000" max="100000" step="any" required> m</span></label>
           <label class="row">Height of white <span class="unit"><input name="high" type="number" min="-100000" max="100000" step="any" required> m</span></label>
         </div>
         <label class="row">Region size <select name="size"></select></label>
+        <div id="world-heights" class="group">
+          <label class="row">Stretch heights <span class="unit"><input name="stretch" type="number" min="0" max="100" step="any" value="1" required> ×</span></label>
+          <label class="row">Put <select name="sea">
+            <option value="">the lowest ground</option>
+            <option value="1">sea level</option>
+          </select> <span class="unit">at <input name="base" type="number" min="-100" max="4000" step="any" value="21" required> m</span></label>
+          <p class="hint" id="world-scale"></p>
+        </div>
+        <div id="plain" class="group">
         <label class="row">Fit <select name="keep">
           <option value="">Stretch to fit</option>
           <option value="1">Keep scale</option>
@@ -370,6 +385,7 @@
         </select></label>
         <label class="check"><input name="flipEW" type="checkbox"> Swap east and west</label>
         <label class="check"><input name="flipNS" type="checkbox"> Swap north and south</label>
+        </div>
       </div>
     </form>
 
@@ -396,9 +412,41 @@
       <div class="copy"><code id="ini"></code><button type="button" data-copy="ini">Copy</button></div>
       <p class="hint">Changing the size of a region that already exists needs a restart, and its neighbours must leave room.</p>
     </details>
-    <div class="pair">
-      <button type="button" id="save-picture">Save a picture of the view</button>
-    </div>
+    <h2>Pictures</h2>
+    <form id="map-picture" autocomplete="off">
+      <label class="row">Map from above <select name="side">
+        <option value="">a pixel a metre</option>
+        <option value="256">256 pixels</option>
+        <option value="512">512 pixels</option>
+        <option value="1024">1024 pixels</option>
+        <option value="2048">2048 pixels</option>
+        <option value="4096">4096 pixels</option>
+      </select></label>
+      <div class="pair">
+        <button>Save the map</button>
+        <button type="button" id="save-picture">Save this view</button>
+      </div>
+    </form>
+    <details>
+      <summary>Use it as the region's map tile</summary>
+      <p class="hint">Save it at a pixel a metre, put it where OpenSim can read it, and add this to the region's section of Regions.ini:</p>
+      <div class="copy"><code id="tile-ini"></code><button type="button" data-copy="tile-ini">Copy</button></div>
+      <p class="hint">OpenSim reads it when the region starts or when you type <b>generate map</b>.</p>
+    </details>
+    <h2>3D model</h2>
+    <form id="model" autocomplete="off">
+      <label class="row">For <select name="format">
+        <option value="glb">Blender and games, .glb</option>
+        <option value="stl">3D printing, .stl</option>
+      </select></label>
+      <label class="row">Detail <select name="every"></select></label>
+      <label class="row">Stretch heights <span class="unit"><input name="stretch" type="number" min="0.1" max="20" step="any" value="1" required> ×</span></label>
+      <label class="row" data-model="stl">Width <span class="unit"><input name="width" type="number" min="10" max="5000" step="any" value="200" required> mm</span></label>
+      <label class="row" data-model="stl">Base <span class="unit"><input name="base" type="number" min="0.2" max="500" step="any" value="3" required> mm</span></label>
+      <label class="check"><input name="sea" type="checkbox" checked> <span id="model-sea"></span></label>
+      <button>Download the model</button>
+    </form>
+    <h2>Whole project</h2>
     <div class="pair">
       <button type="button" id="save-project">Export project</button>
     </div>

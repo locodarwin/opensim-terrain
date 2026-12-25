@@ -27,7 +27,11 @@ look around it in 3D, and download a file that loads straight into a region.
   versions of a map can be compared, with the changes in colour.
 - Imports `.r32`, `.raw`, `.r16`, `.ter`, `.png`, `.jpg` and `.tif`, including
   32-bit elevation files, and fits them to a region.
-- Exports `.r32`, `.ter`, `.raw`, 16-bit `.png` and 32-bit `.tif`.
+- Takes the terrain of any region out of an `.oar` archive.
+- Turns real places into regions: open a GeoTIFF or `.hgt` elevation file, drag a
+  square over the part you want and choose its scale.
+- Exports `.r32`, `.ter`, `.raw`, 16-bit `.png` and 32-bit `.tif`, a map picture to
+  use as the region's map tile, and 3D models for Blender (`.glb`) or printing (`.stl`).
 
 [PLAN.md](PLAN.md) says what comes next.
 
