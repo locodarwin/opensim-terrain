@@ -47,6 +47,9 @@ if [ "$name" = --save ]; then
   done
   exit
 fi
+# GitHub shows the image with the repository that this names.
+podman manifest annotate --index --annotation "org.opencontainers.image.source=https://github.com/locodarwin/opensim-terrain" \
+  --annotation "org.opencontainers.image.version=$version" --annotation "org.opencontainers.image.revision=$commit" "$list" > /dev/null
 for tag in "$version" latest; do
   podman manifest push --all "$list" "docker://$name:$tag"
   echo "published $name:$tag"
