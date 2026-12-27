@@ -16,7 +16,9 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export class Regions {
   // map() gives the open map, and size() how large what is on screen is.
   // ready() makes sure it is saved. run(job) saves something, and know(map)
-  // hears what came of it. open(id) opens a map. save(url) downloads.
+  // hears what came of it. open(id) opens a map. save(name, url)
+  // saves a file from the address that url() gives, and fileName() is the map's
+  // name for one.
   constructor(use) {
     Object.assign(this, use);
     this.form = $('divide');
@@ -94,8 +96,10 @@ export class Regions {
   }
 
   async download() {
-    await this.ready();
-    this.save(api.regionsURL(this.map().id, this.options));
+    await this.save(`${this.fileName()}-regions.zip`, async () => {
+      await this.ready();
+      return api.regionsURL(this.map().id, this.options);
+    });
   }
 
   async split() {

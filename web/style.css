@@ -10,9 +10,9 @@
   --bad: light-dark(#a32a1c, #ff9c8a);
 }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; height: 100dvh; display: grid; grid-template-columns: 320px 1fr; font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: var(--panel); }
+body { margin: 0; height: 100vh; height: 100dvh; display: grid; grid-template-columns: clamp(280px, var(--side, 320px), min(900px, 60vw)) minmax(0, 1fr); font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: var(--panel); }
 [hidden] { display: none !important; }
-#panel { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+#panel { position: relative; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 #panel > header, #panel > footer { padding: 14px 18px; }
 #panel > header { padding-bottom: 8px; }
 #panel > footer { border-top: 1px solid var(--line); }
@@ -332,6 +332,12 @@ dialog > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 13px; }
 dd { margin: 0; color: var(--quiet); }
 
+/* The panel's edge can be dragged */
+#grip { position: absolute; z-index: 3; top: 0; bottom: 0; right: -5px; width: 9px; cursor: col-resize; touch-action: none; }
+#grip::after { content: ''; position: absolute; inset: 0 3px; }
+#grip:hover::after, #grip:active::after, #grip:focus-visible::after { background: var(--accent); }
+#grip:focus-visible { outline: none; }
+
 /* The panel folds away */
 .folded body { grid-template-columns: 1fr; }
 .folded #panel { display: none; }
@@ -364,6 +370,8 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line); bo
   #lifts button { width: 56px; height: 56px; touch-action: none; }
 }
 @media (pointer: coarse) {
+  #grip { right: -12px; width: 20px; }
+  #grip::after { inset: 0 11px 0 6px; }
   button, select, input:not([type=range], [type=checkbox], [type=radio]), .choices label, .row { min-height: 40px; }
   .icon { min-width: 40px; height: 40px; }
   #panel > header .row { gap: 4px; }
@@ -374,6 +382,7 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line); bo
 }
 @media (max-width: 760px) {
   body, .folded body { grid-template-columns: 1fr; }
+  #grip { display: none; }
   #panel { position: absolute; z-index: 5; inset: 0 auto 0 0; width: min(330px, 88vw); background: var(--panel); box-shadow: 0 0 24px #0008; }
 }
 @container (max-width: 700px) {

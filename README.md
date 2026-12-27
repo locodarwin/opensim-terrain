@@ -20,7 +20,7 @@ look around it in 3D, and download a file that loads straight into a region.
   marked, figures for the whole map, saved views, and a measuring line with the
   ground seen from the side.
 - Works with a mouse or with fingers, in light or dark, with a panel that folds
-  away, a help page and a short tour. Slow work shows how far it is and can be
+  away or is as wide as you like, a help page and a short tour. Slow work shows how far it is and can be
   stopped.
 - Ways to see it as it will be in-world: walk or fly over it at an avatar's height
   and speed, the time of day, shadows, water with waves and reflections, open sea
@@ -124,6 +124,10 @@ A password sent over plain HTTP can be read on the way, so put the app behind an
 HTTPS proxy before using it outside a trusted network.
 
 ## Load a map into OpenSim
+
+In Chrome and Edge, saving a file asks where to put it. Browsers allow that only
+over `https`, or on the machine the app runs on. Otherwise the file goes to the
+browser's download folder, unless its own settings say to ask.
 
 Copy the `.r32` file to the machine that runs the region, then in the OpenSim
 console:

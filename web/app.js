@@ -4,6 +4,7 @@ import * as api from './api.js';
 import { TerrainView } from './view.js';
 import { Library, make, ago } from './library.js';
 import { Saver } from './saver.js';
+import { asks, saveFile } from './save.js';
 import { Generator } from './generator.js';
 import { Shaper } from './shape.js';
 import { Importer } from './importer.js';
@@ -666,12 +667,11 @@ const about = {
   tiff: 'Heights in metres. OpenSim 0.9.3 can\'t load this kind of TIFF.',
 };
 let suffix = '';
+$('own-folder').hidden = asks;
 
 function showExport() {
-  const name = $('file-name').value.trim() || $('name').value.trim() || draft?.name || 'terrain';
-  const ext = { tiff: 'tif' }[exportForm.format.value] ?? exportForm.format.value;
   $('file-name').placeholder = cleanFileName($('name').value.trim() || draft?.name || 'terrain');
-  $('command').textContent = `terrain load ${cleanFileName(name)}${suffix}.${ext}`;
+  showCommand(exportName());
   $('load').hidden = !['r32', 'ter', 'raw'].includes(exportForm.format.value);
   const size = draft && !map ? draft.size : map?.size;
   $('ini').textContent = `SizeX = ${size}\nSizeY = ${size}`;
@@ -680,7 +680,9 @@ function showExport() {
 }
 
 // Names a file after the map.
-const nameFor = () => cleanFileName($('file-name').value.trim() || map?.name || draft?.name || '');
+const nameFor = () => cleanFileName($('file-name').value.trim() || $('name').value.trim() || map?.name || draft?.name || '');
+const exportName = () => `${nameFor()}${suffix}.${{ tiff: 'tif' }[exportForm.format.value] ?? exportForm.format.value}`;
+const showCommand = (file) => { $('command').textContent = `terrain load ${/\s/.test(file) ? `"${file}"` : file}`; };
 const mapPictureName = () => `${nameFor()}-map`;
 
 const modelForm = $('model').elements;
@@ -700,12 +702,17 @@ function showModel(size) {
 }
 $('model').addEventListener('input', () => showModel(modelForm.every.dataset.size));
 
-// Saves something the server makes from the map as it is now.
-async function saveMade(url) {
+// Saves something the server makes from the map as it is now. Gives the name it
+// got, if that is known.
+async function save(name, url) {
   try {
-    await ensureSaved();
-    await saver.idle();
-    save(url());
+    const kept = await saveFile(name, async () => {
+      await ensureSaved();
+      await saver.idle();
+      return url();
+    }, () => status(`Saving ${name}…`));
+    if (kept) status(`Saved ${kept}.`);
+    return kept;
   } catch (err) {
     failed(err);
   }
@@ -713,12 +720,12 @@ async function saveMade(url) {
 $('model').addEventListener('submit', (e) => {
   e.preventDefault();
   const { format, every, stretch, width, base, sea } = modelForm;
-  saveMade(() => api.modelURL(map.id, { format: format.value, every: every.value, stretch: stretch.value, width: width.value, base: base.value, name: nameFor(), ...(sea.checked && { sea: 1 }) }));
+  save(`${nameFor()}.${format.value}`, () => api.modelURL(map.id, { format: format.value, every: every.value, stretch: stretch.value, width: width.value, base: base.value, name: nameFor(), ...(sea.checked && { sea: 1 }) }));
 });
 $('map-picture').addEventListener('submit', (e) => {
   e.preventDefault();
   const side = e.target.elements.side.value;
-  saveMade(() => api.pictureURL(map.id, { name: mapPictureName(), ...(side && { side }) }));
+  save(`${mapPictureName()}.png`, () => api.pictureURL(map.id, { name: mapPictureName(), ...(side && { side }) }));
 });
 
 // Says what the chosen format would change, measured on this map.
@@ -748,37 +755,24 @@ async function showLoss() {
   }
 }
 
-function save(href, name) {
-  const a = make('a', { href, download: name ?? '' });
-  document.body.append(a);
-  a.click();
-  a.remove();
-}
-
 $('export').addEventListener('input', ({ target }) => { if (target === exportForm.format) showLoss(); else showExport(); });
 $('export').addEventListener('submit', async (e) => {
   e.preventDefault();
-  try {
-    await ensureSaved();
-    await saver.idle();
-    save(api.downloadURL(map.id, exportForm.format.value, cleanFileName($('file-name').value.trim() || map.name)));
-  } catch (err) {
-    failed(err);
-  }
+  const format = exportForm.format.value, name = nameFor();
+  const kept = await save(exportName(), () => api.downloadURL(map.id, format, name));
+  if (kept && format === exportForm.format.value) showCommand(kept);
 });
-$('save-project').addEventListener('click', async () => {
-  try {
-    await ensureSaved();
-    await saver.idle();
-    save(api.projectURL(map.id));
-  } catch (err) {
-    failed(err);
-  }
-});
+$('save-project').addEventListener('click', () => save(`${cleanFileName(map?.name ?? draft?.name ?? '')}.terrain.zip`, () => api.projectURL(map.id)));
 $('save-picture').addEventListener('click', async () => {
-  const url = URL.createObjectURL(await view.picture());
-  save(url, `${cleanFileName(map?.name ?? draft?.name ?? '')}-view.png`);
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  const picture = view.picture(); // as it is now, not when the question is answered
+  let url;
+  try {
+    const kept = await saveFile(`${cleanFileName(map?.name ?? draft?.name ?? '')}-view.png`, async () => (url = URL.createObjectURL(await picture)), () => {});
+    if (kept) status(`Saved ${kept}.`);
+  } catch (err) {
+    failed(err);
+  }
+  if (url) setTimeout(() => URL.revokeObjectURL(url), 60_000);
 });
 for (const b of document.querySelectorAll('[data-copy]')) {
   b.addEventListener('click', async () => {
@@ -894,6 +888,40 @@ function fold(on) {
 act('fold', () => { fold(true); $('unfold').focus(); });
 act('unfold', () => { fold(false); $('fold').focus(); });
 narrow.addEventListener('change', () => { if (narrow.matches) fold(true); });
+
+// The panel's right edge can be dragged. The style sheet holds it within limits.
+const grip = $('grip'), panel = $('panel');
+function widen(to) {
+  const root = document.documentElement.style;
+  if (to) root.setProperty('--side', `${Math.round(to)}px`);
+  else root.removeProperty('--side');
+  const got = panel.offsetWidth;
+  if (to) root.setProperty('--side', `${got}px`);
+  grip.setAttribute('aria-valuenow', got);
+  try {
+    if (to) localStorage.setItem('terrain-side', got);
+    else localStorage.removeItem('terrain-side');
+  } catch { /* until the page closes */ }
+}
+grip.addEventListener('pointerdown', (e) => {
+  if (e.button) return;
+  e.preventDefault();
+  grip.focus({ focusVisible: false });
+  grip.setPointerCapture(e.pointerId);
+  const off = panel.offsetWidth - e.clientX;
+  const move = (m) => { if (m.pointerId === e.pointerId) widen(m.clientX + off); };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('lostpointercapture', () => grip.removeEventListener('pointermove', move), { once: true });
+});
+grip.addEventListener('dblclick', () => widen());
+grip.addEventListener('keydown', (e) => {
+  const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
+  if (!step && e.key !== 'Home') return;
+  e.preventDefault();
+  e.stopPropagation();
+  widen(step && panel.offsetWidth + step);
+});
+grip.addEventListener('focus', () => grip.setAttribute('aria-valuenow', panel.offsetWidth));
 try { $('theme').value = localStorage.getItem('terrain-theme') ?? ''; } catch { /* as on this device */ }
 $('theme').addEventListener('change', () => {
   document.documentElement.style.colorScheme = $('theme').value;
@@ -1047,6 +1075,7 @@ if (view) {
   });
   regions = new Regions({
     view, failed, save, know, open,
+    fileName: () => cleanFileName(map?.name ?? draft?.name ?? ''),
     map: () => map,
     rev: (id) => revs.get(id),
     size: () => map?.size ?? draft?.size ?? view.size,

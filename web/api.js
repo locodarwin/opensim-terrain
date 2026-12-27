@@ -76,6 +76,7 @@ export const downloadURL = (id, format, name) => `${at(id)}/download?${query({ f
 export const pictureURL = (id, options) => `${at(id)}/picture?${query(options)}`;
 export const modelURL = (id, options) => `${at(id)}/model?${query(options)}`;
 export const projectURL = (id) => `${at(id)}/project`;
+export const fetchFile = (url) => send('GET', url);
 
 // Heights come as .r32, which is little-endian, as is every platform a current
 // browser runs on.
