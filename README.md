@@ -72,8 +72,26 @@ go build
 Or in a container, with Docker or Podman:
 
 ```sh
-docker build -t opensim-terrain .
-docker run --rm -p 127.0.0.1:8347:8347 -v terrain-maps:/data opensim-terrain
+docker run --rm -p 127.0.0.1:8347:8347 -v terrain-maps:/data ghcr.io/locodarwin/opensim-terrain:latest
+```
+
+The image is for 64-bit Intel/AMD and ARM machines. Each release also has its own
+tag, such as `:0.18.0`. While this repository is private, so is the image: sign in
+first with `docker login ghcr.io`, your GitHub user name, and as the password a
+[classic token](https://github.com/settings/tokens) that has only `read:packages`.
+To build the image yourself instead, run `docker build -t opensim-terrain .`
+
+With Docker Compose:
+
+```yaml
+services:
+  opensim-terrain:
+    image: ghcr.io/locodarwin/opensim-terrain:0.18.0 # change it to update
+    restart: unless-stopped
+    ports: ["127.0.0.1:8347:8347"]
+    volumes: [terrain-maps:/data]
+volumes:
+  terrain-maps:
 ```
 
 Then open http://127.0.0.1:8347/ in a current browser.

@@ -8,6 +8,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 
 FROM scratch
 LABEL org.opencontainers.image.title="opensim-terrain" \
+      org.opencontainers.image.source="https://github.com/locodarwin/opensim-terrain" \
       org.opencontainers.image.description="Makes and edits terrain for OpenSim regions in a web browser"
 COPY --from=build /opensim-terrain /opensim-terrain
 COPY --from=build --chown=65532:65532 /data /data

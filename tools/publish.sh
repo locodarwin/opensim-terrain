@@ -2,7 +2,7 @@
 # Builds the container image for 64-bit Intel/AMD and ARM machines from the last
 # commit, and publishes it under its version and as "latest".
 #
-#   tools/publish.sh registry.example/owner/opensim-terrain
+#   tools/publish.sh ghcr.io/locodarwin/opensim-terrain
 #   tools/publish.sh --save folder  puts a file for each in a folder, for "docker load"
 #   tools/publish.sh --check        builds both and runs this machine's, no more
 #
