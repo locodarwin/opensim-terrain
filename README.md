@@ -76,10 +76,8 @@ docker run --rm -p 127.0.0.1:8347:8347 -v terrain-maps:/data ghcr.io/locodarwin/
 ```
 
 The image is for 64-bit Intel/AMD and ARM machines. Each release also has its own
-tag, such as `:0.18.0`. While this repository is private, so is the image: sign in
-first with `docker login ghcr.io`, your GitHub user name, and as the password a
-[classic token](https://github.com/settings/tokens) that has only `read:packages`.
-To build the image yourself instead, run `docker build -t opensim-terrain .`
+tag, such as `:0.18.0`. To build the image yourself instead, run
+`docker build -t opensim-terrain .`
 
 With Docker Compose:
 
@@ -232,3 +230,7 @@ publishes it where you say, or saves it as files for `docker load`.
 | `internal/server` | The web server |
 | `web` | The browser app, embedded in the program |
 | `web/vendor` | Three.js |
+
+## Licence
+
+[MIT](LICENSE). It includes Three.js, which has [a licence of its own](web/vendor/three-LICENSE.txt), also MIT.

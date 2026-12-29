@@ -53,8 +53,7 @@ small change if OpenSim ever allows them.
 
 ## Milestones
 
-Each one ends with something usable. Tasks and their status are tracked in Mila
-under the same numbers.
+Each one ends with something usable.
 
 | | Milestone | What it adds |
 | --- | --- | --- |
@@ -74,7 +73,7 @@ under the same numbers.
 | M14 | Easier to use | **Built.** Folding panel, light and dark, help, progress and cancel, touch, a guided tour, version number |
 | M15 | Several regions | **Built.** Checks before download, splitting a large map, matching and editing neighbours |
 | M16 | Connected to a grid | **Built.** Send to and fetch from running regions, with backups and a list of regions |
-| M17 | Sharing it | Accounts and a documented web API: **built.** The container image is on GitHub with each release, private like the repository |
+| M17 | Sharing it | Accounts and a documented web API: **built.** The container image is on GitHub with each release |
 
 How they were checked:
 
@@ -102,7 +101,7 @@ The first and fourth were confirmed on 24 December 2026.
 | Two tabs on one map? | The older tab is told to reload instead of overwriting newer work. |
 | Which browsers? | Current Chrome, Edge, Firefox and Safari, on a computer or a tablet. It also opens on a phone, where the panel covers part of the view. |
 | Bad or huge uploads? | Size and dimensions are checked before the file is decoded. |
-| Licence? | None while private. Choose one before making it public. |
+| Licence? | MIT. |
 
 ## Main risks
 
