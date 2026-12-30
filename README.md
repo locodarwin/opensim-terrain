@@ -102,7 +102,7 @@ docker run --rm -p 127.0.0.1:8347:8347 -v terrain-maps:/data ghcr.io/locodarwin/
 ```
 
 The image is for 64-bit Intel/AMD and ARM machines. Each release also has its own
-tag, such as `:0.18.0`. To build the image yourself instead, run
+tag, such as `:0.19.0`. To build the image yourself instead, run
 `docker build -t opensim-terrain .`
 
 With Docker Compose:
@@ -110,7 +110,7 @@ With Docker Compose:
 ```yaml
 services:
   opensim-terrain:
-    image: ghcr.io/locodarwin/opensim-terrain:0.18.0 # change it to update
+    image: ghcr.io/locodarwin/opensim-terrain:0.19.0 # change it to update
     restart: unless-stopped
     ports: ["127.0.0.1:8347:8347"]
     volumes: [terrain-maps:/data]
