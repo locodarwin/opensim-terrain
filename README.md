@@ -1,7 +1,8 @@
 # opensim-terrain
 
-A self-hosted web app for making OpenSim terrain. Generate a map or import one,
-look around it in 3D, and download a file that loads straight into a region.
+An app for making OpenSim terrain, on your own server or as a desktop app for Windows
+and Linux. Generate a map or import one, look around it in 3D, and download a file that
+loads straight into a region.
 
 - Twelve kinds of terrain, from hills and mountains to archipelagos, lagoons,
   coasts, volcanoes, canyons, mesas, dunes and valleys, at every region size
@@ -60,7 +61,32 @@ look around it in 3D, and download a file that loads straight into a region.
 
 [PLAN.md](PLAN.md) says what comes next.
 
-## Run it
+## The desktop app
+
+[Releases](https://github.com/locodarwin/opensim-terrain/releases) from 0.19.0 on have
+it for 64-bit Intel and AMD computers:
+
+- **Windows 10 and 11:** `opensim-terrain-<version>-windows-setup.exe` installs it for
+  you alone, without administrator rights. The `-portable.zip` runs without installing.
+  Neither is signed, so Windows warns you the first time: choose "More info", then
+  "Run anyway". Both use Microsoft's WebView2, which Windows 11 has and the installer
+  adds where it is missing.
+- **Linux:** make `opensim-terrain-<version>-x86_64.AppImage` executable and start it.
+  It needs glibc 2.35 or newer, as in Ubuntu 22.04 or Fedora 36. If the window stays
+  empty, which some graphics drivers cause, start it with
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1` set.
+
+Your maps stay on your computer, in `%LOCALAPPDATA%\opensim-terrain-desktop` or
+`~/.local/share/opensim-terrain-desktop`; `TERRAIN_DATA` can name another folder. They
+are apart from those of a server you run, and "Export project" and Import take a map
+from one to the other. Removing the app leaves them there. It doesn't update itself:
+install a newer release over it.
+
+Nothing else can connect to the app, so for scripts, other people or other devices, run
+it as a server. It can send maps to regions on the same computer, or anywhere through
+a folder that both reach.
+
+## Run it as a server
 
 With Go 1.26 or newer:
 
@@ -141,7 +167,7 @@ HTTPS proxy before using it outside a trusted network.
 
 ## Load a map into OpenSim
 
-In Chrome and Edge, saving a file asks where to put it. Browsers allow that only
+The desktop app always asks where to save a file. In Chrome and Edge, saving a file asks where to put it. Browsers allow that only
 over `https`, or on the machine the app runs on. Otherwise the file goes to the
 browser's download folder, unless its own settings say to ask.
 
@@ -193,7 +219,7 @@ Anyone who can use this app can change the regions you add to it, so set
 
 ## Back up your maps
 
-Copy the data folder. Each map is a folder in it, with its heights as a plain
+Copy the data folder, with the app closed if it is the desktop app. Each map is a folder in it, with its heights as a plain
 `.r32` file. Your own stamps and presets are
 in it too, and so are your simulators with their remote admin passwords,
 and `accounts.json`. "Export project" saves one map, with its notes and snapshots, as a
@@ -219,6 +245,9 @@ OPENSIM_BIN=/path/to/opensim-0.9.3.0/bin tools/regiontest/run.sh map.r32
 `tools/publish.sh` builds the container image for Intel/AMD and ARM machines and
 publishes it where you say, or saves it as files for `docker load`.
 
+`tools/desktop.sh <folder>` builds the desktop apps on Linux, in containers. They are
+this program in a [Tauri](https://tauri.app) window.
+
 `tools/regiontest/admin.sh` does the same for sending, fetching and backups.
 `go run ./tools/fakesim` is a stand-in simulator for trying them without OpenSim.
 
@@ -230,7 +259,10 @@ publishes it where you say, or saves it as files for `docker load`.
 | `internal/server` | The web server |
 | `web` | The browser app, embedded in the program |
 | `web/vendor` | Three.js |
+| `desktop` | The desktop app's window |
 
 ## Licence
 
 [MIT](LICENSE). It includes Three.js, which has [a licence of its own](web/vendor/three-LICENSE.txt), also MIT.
+The AppImage also holds libraries from Ubuntu 22.04, such as WebKitGTK and GTK, which are
+under the LGPL.

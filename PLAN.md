@@ -74,6 +74,7 @@ Each one ends with something usable.
 | M15 | Several regions | **Built.** Checks before download, splitting a large map, matching and editing neighbours |
 | M16 | Connected to a grid | **Built.** Send to and fetch from running regions, with backups and a list of regions |
 | M17 | Sharing it | Accounts and a documented web API: **built.** The container image is on GitHub with each release |
+| M18 | Desktop apps | **Built.** An installer and a portable copy for Windows, and an AppImage for Linux |
 
 How they were checked:
 
@@ -83,6 +84,9 @@ How they were checked:
   picture as its tile. Models open in other software, and printable ones are closed.
 - Elevation files from three public sources (SRTM, Copernicus and USGS) are read.
 - TIFF and PNG reading is tested against files written by other programs.
+- The AppImage runs on Fedora 44 and Ubuntu 26.04 without WebKit installed, and turns a
+  4096 map at 60 frames a second. The Windows app installs, saves files and closes under
+  Wine, which can't show its 3D view. It has not been tried on Windows itself yet.
 - Sculpting holds 60 frames a second at 4096 with brushes up to 512 m on an AMD
   Radeon 8060S. Smoothing, eroding and long ramps with the largest brush, 1024 m,
   drop to 15 to 30.

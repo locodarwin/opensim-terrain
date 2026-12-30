@@ -1,0 +1,5 @@
+{
+  "name": "opensim-terrain-desktop",
+  "private": true,
+  "devDependencies": { "@tauri-apps/cli": "2.12.4" }
+}

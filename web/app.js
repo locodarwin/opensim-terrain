@@ -5,6 +5,7 @@ import { TerrainView } from './view.js';
 import { Library, make, ago } from './library.js';
 import { Saver } from './saver.js';
 import { asks, saveFile } from './save.js';
+import { beforeClosing, inApp } from './desktop.js';
 import { Generator } from './generator.js';
 import { Shaper } from './shape.js';
 import { Importer } from './importer.js';
@@ -543,6 +544,10 @@ addEventListener('beforeunload', (e) => {
   sendDetails();
   if (saver.busy) e.preventDefault(); // the browser asks before leaving
 });
+if (inApp) {
+  beforeClosing(async () => { sendDetails(); await saver.idle(); });
+  for (const p of document.querySelectorAll('[data-server]')) p.hidden = true; // only the window can reach it
+}
 
 // ---- Snapshots
 
@@ -765,14 +770,12 @@ $('export').addEventListener('submit', async (e) => {
 $('save-project').addEventListener('click', () => save(`${cleanFileName(map?.name ?? draft?.name ?? '')}.terrain.zip`, () => api.projectURL(map.id)));
 $('save-picture').addEventListener('click', async () => {
   const picture = view.picture(); // as it is now, not when the question is answered
-  let url;
   try {
-    const kept = await saveFile(`${cleanFileName(map?.name ?? draft?.name ?? '')}-view.png`, async () => (url = URL.createObjectURL(await picture)), () => {});
+    const kept = await saveFile(`${cleanFileName(map?.name ?? draft?.name ?? '')}-view.png`, () => picture, () => {});
     if (kept) status(`Saved ${kept}.`);
   } catch (err) {
     failed(err);
   }
-  if (url) setTimeout(() => URL.revokeObjectURL(url), 60_000);
 });
 for (const b of document.querySelectorAll('[data-copy]')) {
   b.addEventListener('click', async () => {

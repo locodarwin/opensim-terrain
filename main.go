@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -25,7 +26,7 @@ import (
 )
 
 // version is raised with each release.
-const version = "0.18.0"
+const version = "0.19.0"
 
 func main() {
 	log.SetFlags(0)
@@ -38,6 +39,7 @@ func run() error {
 	addr := flag.String("addr", envOr("TERRAIN_ADDR", "127.0.0.1:8347"), "address to listen on (TERRAIN_ADDR)")
 	data := flag.String("data", envOr("TERRAIN_DATA", defaultData()), "folder to keep maps in (TERRAIN_DATA)")
 	share := flag.String("share", os.Getenv("TERRAIN_SHARE"), "folder that simulators can reach too, to exchange terrain (TERRAIN_SHARE; share in the data folder by default)")
+	desktop := flag.Bool("desktop", false, desktopHelp)
 	show := flag.Bool("version", false, "say which version this is")
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), "Usage: opensim-terrain [-addr host:port] [-data folder]\n"+
@@ -59,6 +61,12 @@ func run() error {
 	}
 
 	password := os.Getenv("TERRAIN_PASSWORD")
+	if *desktop {
+		password = "" // only its own window can reach it
+		if *data == defaultData() {
+			*data += "-desktop" // two running copies can't share a folder
+		}
+	}
 	maps, err := store.Open(*data)
 	if err != nil {
 		return err
@@ -80,7 +88,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", *addr)
+	var ln net.Listener
+	if *desktop {
+		ln, err = listenDesktop(*data)
+	} else {
+		ln, err = net.Listen("tcp", *addr)
+	}
 	if err != nil {
 		return err
 	}
@@ -94,6 +107,15 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *desktop {
+		key := newWindowKey()
+		handler = server.ForWindow(key, handler)
+		fmt.Printf("http://%s/?key=%s\n", ln.Addr(), key)
+		go func() {
+			io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() { // empty the trash of old maps, now and twice a day
 		for ctx.Err() == nil {
