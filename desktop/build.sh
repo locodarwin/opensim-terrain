@@ -20,7 +20,7 @@ target=x86_64-pc-windows-msvc
 rustup -q target add "$target"
 XWIN_ACCEPT_LICENSE=1 npx tauri build --runner cargo-xwin --target "$target" --bundles nsis --config "$number" -- --locked
 built=/cache/target/$target/release
-file -b "$built/opensim-terrain-desktop.exe" | grep -q 'PE32+.*GUI.*x86-64'
+[[ $(file -b "$built/opensim-terrain-desktop.exe") == PE32+*GUI*x86-64* ]] # a window, not a console
 mv "$built"/bundle/nsis/*-setup.exe "/out/opensim-terrain-$version-windows-setup.exe"
 # The same two programs, to run without installing.
 folder=$(mktemp -d)
