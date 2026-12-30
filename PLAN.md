@@ -86,7 +86,7 @@ How they were checked:
 - TIFF and PNG reading is tested against files written by other programs.
 - The AppImage runs on Fedora 44 and Ubuntu 26.04 without WebKit installed, and turns a
   4096 map at 60 frames a second. The Windows app installs, saves files and closes under
-  Wine, which can't show its 3D view. It has not been tried on Windows itself yet.
+  Wine, which can't show its 3D view; that works on a real Windows PC.
 - Sculpting holds 60 frames a second at 4096 with brushes up to 512 m on an AMD
   Radeon 8060S. Smoothing, eroding and long ramps with the largest brush, 1024 m,
   drop to 15 to 30.
